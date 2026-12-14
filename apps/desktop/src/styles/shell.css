@@ -1,0 +1,17 @@
+/* App-specific glue for third-party widgets (cmdk, sonner) using the prototype tokens. */
+.palette-overlay{position:fixed;inset:0;z-index:70;background:oklch(0% 0 0/.45);backdrop-filter:blur(6px);animation:fadeIn var(--t2) var(--ease)}
+.palette{position:fixed;z-index:71;top:12vh;left:50%;translate:-50% 0;width:min(640px,92vw);background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--r3);box-shadow:var(--shadow);overflow:hidden;animation:palIn var(--t2) var(--spring)}
+.palette [cmdk-input]{flex:1;border:0;font-size:15px;background:transparent;padding:0;min-height:28px}
+.palette [cmdk-input]:focus-visible{box-shadow:none;outline:none}
+.palette [cmdk-list]{max-height:380px;overflow:auto;padding:6px}
+.palette [cmdk-group-heading]{display:flex;align-items:center;gap:6px;font:600 10.5px var(--font-ui);text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:8px 10px 4px}
+.palette [cmdk-item]{display:flex;gap:10px;align-items:center;padding:6px 10px;border-radius:var(--r2);cursor:pointer;min-height:34px;color:var(--fg-2)}
+.palette [cmdk-item] .ico{color:var(--muted)}
+.palette [cmdk-item][data-selected=true]{background:var(--surface-3);color:var(--fg);box-shadow:inset 2px 0 0 var(--accent)}
+.palette [cmdk-item][data-selected=true] .ico{color:var(--accent-ink)}
+.palette [cmdk-item] small{margin-left:auto;color:var(--muted);font:11px var(--font-mono)}
+.palette [cmdk-empty]{padding:24px;text-align:center;color:var(--muted)}
+.nav-item[aria-current=page]::before{content:'';position:absolute;inset:0;border-radius:var(--r1);background:var(--surface-3);box-shadow:0 0 0 1px var(--border) inset;z-index:-1}
+.nav-item .nav-active{position:absolute;inset:0;border-radius:var(--r1);background:var(--surface-3);box-shadow:0 0 0 1px var(--border) inset;z-index:-1}
+.nav-item .nav-active::before{content:'';position:absolute;left:-1px;top:7px;bottom:7px;width:3px;border-radius:3px;background:var(--accent);box-shadow:0 0 10px var(--accent-glow)}
+.spin-icon{animation:spin .7s linear infinite}

@@ -713,3 +713,374 @@ dialog::backdrop{background:oklch(12% .01 265/.5);backdrop-filter:blur(6px);anim
   </ol></aside>
 </section>
 
+<!-- SERVICE MAP -->
+<section class="view" data-view="map" aria-labelledby="h1-map" hidden data-od-id="view-service-map">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-map"/></svg></span>
+    <div><h1 id="h1-map" tabindex="-1">Service map</h1><span class="path">acme-platform · cross-service calls from all workflows</span></div>
+    <div class="actions"><span class="pill info"><svg class="ico"><use href="#i-clock"/></svg>Overlay: last run #57</span></div>
+  </div>
+  <div class="map-grid">
+    <div class="panel">
+      <div class="map-wrap"><div class="map" id="map" data-od-id="service-graph"></div></div>
+      <div class="legend" aria-hidden="true">
+        <span><svg viewBox="0 0 28 8"><path d="M0 4h28" stroke="currentColor" stroke-width="2" stroke-dasharray="6 6"/></svg>call</span>
+        <span style="color:oklch(var(--ink-l) var(--ink-c) 80)"><svg viewBox="0 0 28 8"><path d="M0 4h28" stroke="currentColor" stroke-width="2" stroke-dasharray="6 6"/></svg>recovered in last run</span>
+        <span style="color:oklch(var(--ink-l) var(--ink-c) 22)"><svg viewBox="0 0 28 8"><path d="M0 4h28" stroke="currentColor" stroke-width="2" stroke-dasharray="3 5"/></svg>broken reference</span>
+      </div>
+    </div>
+    <aside class="panel" id="map-side" aria-labelledby="h-map-side" data-od-id="service-detail"></aside>
+  </div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="connections-table"><caption class="sr-only">Cross-service connections (text alternative to the map)</caption>
+      <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Calls</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+      <tbody id="conn-body"></tbody></table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — service map</h2><ol>
+    <li><span class="pin">1</span><span>The map is derived from workflow JSON, not drawn by hand: every step that calls <code>other-service:name</code> becomes an edge, labelled with the calling workflow and step.</span></li>
+    <li><span class="pin">2</span><span>Nodes and edge labels are real buttons. A node focuses that service everywhere (sidebar, rail); an edge label opens the calling step. The table below is the text alternative.</span></li>
+    <li><span class="pin">3</span><span>Last-run overlay: amber = 401 recovered through auth-service; red short dashes = broken cross-service reference. Each also carries text in its label.</span></li>
+  </ol></aside>
+</section>
+
+<!-- GLOBALS -->
+<section class="view" data-view="globals" aria-labelledby="h1-globals" hidden data-od-id="view-globals">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-globe"/></svg></span>
+    <div><h1 id="h1-globals" tabindex="-1">Globals &amp; environments</h1><span class="path" id="glob-path"></span></div>
+    <div class="actions"><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>Add variable</button><button class="btn btn-primary" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button></div>
+  </div>
+  <div class="gate warn" style="--h:245"><span class="gate-ico tone info"><svg class="ico"><use href="#i-info"/></svg></span><span>Resolution order: <b>service override</b> → <b>workspace value</b>. The environment selector in the top bar (<span id="env-now" class="mono"></span>) applies to every service.</span></div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="globals-table">
+      <caption class="sr-only">Workspace globals with per-service overrides</caption>
+      <thead id="globals-head"></thead>
+      <tbody id="globals-body"></tbody>
+    </table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — globals</h2><ol>
+    <li><span class="pin">1</span><span>One table shows the workspace value and every service column side by side, so inheritance is visible at a glance: “↑ inherits” in text, overrides in full with a badge.</span></li>
+    <li><span class="pin">2</span><span>The environment is a single workspace-wide choice in the top bar. Switching it re-resolves every cell, so services can't drift into different environments by accident.</span></li>
+    <li><span class="pin">3</span><span>Secrets stay masked everywhere; reveal is a separate toggle with aria-pressed and a specific label.</span></li>
+  </ol></aside>
+</section>
+
+<!-- PROBLEMS -->
+<section class="view" data-view="problems" aria-labelledby="h1-problems" hidden data-od-id="view-problems">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-alert"/></svg></span>
+    <div><h1 id="h1-problems" tabindex="-1">Problems</h1><span class="path" id="prob-summary"></span></div>
+    <div class="actions"><button class="btn btn-primary" id="revalidate"><svg class="ico"><use href="#i-loop"/></svg>Validate workspace</button></div>
+  </div>
+  <div class="filters" role="group" aria-label="Checks" id="checks" data-od-id="validation-checks"></div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="problems-table"><caption class="sr-only">Validation problems grouped by service</caption>
+      <thead><tr><th scope="col">Severity</th><th scope="col">Problem</th><th scope="col">Location</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+      <tbody id="prob-body"></tbody></table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — problems</h2><ol>
+    <li><span class="pin">1</span><span>Problems are grouped by the service that owns the file, and every service is listed, so “No problems” is explicit confirmation rather than silence.</span></li>
+    <li><span class="pin">2</span><span>Cross-service references are a separate check. The validator resolves <code>service:name</code> against the target service and suggests the closest match (<code>create_chrge</code> → <code>create_charge</code>).</span></li>
+  </ol></aside>
+</section>
+</main>
+
+<footer class="statusbar" role="contentinfo">
+  <div style="display:flex;align-items:center;gap:8px"><span class="live-dot" id="live-dot" aria-hidden="true"></span><div role="status" aria-live="polite" id="live" data-od-id="live-region">Ready.</div></div>
+  <div class="hints" aria-hidden="true"><span><kbd>Ctrl K</kbd> Search</span><span><kbd>Ctrl P</kbd> Go to file</span><span><kbd>Alt 1–9</kbd> Services</span><span><kbd>Ctrl Tab</kbd> Next tab</span><span><kbd>Ctrl ↵</kbd> Send / Run</span></div>
+</footer>
+</div>
+<div class="toasts" id="toasts" aria-hidden="true"></div>
+<div class="popmenu" id="popmenu" role="menu" hidden></div>
+
+<dialog id="palette" aria-label="Command palette" data-od-id="command-palette">
+  <div class="pal-in"><svg class="ico"><use href="#i-search"/></svg><span class="pal-mode" id="pal-mode">All</span>
+    <input id="pal-input" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search files and commands in all services" placeholder="Search requests, workflows and commands…"><kbd>Esc</kbd></div>
+  <ul id="pal-list" role="listbox" aria-label="Results"></ul>
+  <div class="pal-foot" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> Move</span><span><kbd>↵</kbd> Open</span><span><kbd>Ctrl P</kbd> Files only</span><span><kbd>Esc</kbd> Close</span></div>
+</dialog>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const icon=n=>`<svg class="ico"><use href="#i-${n}"/></svg>`;
+const root=document.documentElement;
+const reduced=()=>root.dataset.motion==='reduce';
+const wait=ms=>reduced()?0:ms;
+const live=$('#live');
+function announce(m){live.textContent='';setTimeout(()=>live.textContent=m,30)}
+const TOAST_ICO={ok:'check',err:'x',warn:'alert',info:'info'};
+function toast(kind,title,detail=''){
+  const t=document.createElement('div');t.className='toast';
+  t.innerHTML=`<span class="toast-ico tone ${kind}">${icon(TOAST_ICO[kind])}</span><div><b>${esc(title)}</b>${detail?`<span>${esc(detail)}</span>`:''}</div>`;
+  $('#toasts').append(t);setTimeout(()=>{t.classList.add('out');setTimeout(()=>t.remove(),wait(220))},3200);
+}
+const mBadge=m=>`<span class="m m-${m.toLowerCase()}">${m}</span>`;
+const SCOPES=['globals','locals','inputs','steps'];
+const scopeOf=r=>SCOPES.includes(r.split('.')[0])?r.split('.')[0]:'bad';
+const tpl=s=>esc(s).replace(/\{\{\s*([\w.*]+)\s*\}\}/g,(m,r)=>`<span class="tpl ref-${scopeOf(r)}">{{${r}}}</span>`);
+
+/* ---------- workspace model ---------- */
+const SVCS=[
+  {id:'auth-service',ini:'AU',hue:265},{id:'orders-service',ini:'OR',hue:195},
+  {id:'payments-service',ini:'PA',hue:335},{id:'notifications-service',ini:'NO',hue:110}];
+const S=id=>SVCS.find(s=>s.id===id);
+const av=(id,cls='')=>{const s=S(id);return s?`<span class="av ${cls}" style="--sh:${s.hue}" aria-hidden="true">${s.ini}</span>`:''};
+const svcTag=id=>S(id)?`<span class="svc-tag" style="--sh:${S(id).hue}">${av(id,'av-xs')}${id}</span>`:`<span class="mono">${esc(id)}</span>`;
+let env='dev';
+const GLOBALS={
+  base_url:{ws:'https://api.{env}.acme.internal',ov:{'auth-service':'https://auth.{env}.acme.internal','payments-service':'https://pay.{env}.acme.internal'}},
+  username:{ws:'demo',ov:{}},
+  password:{ws:'demo-password',ov:{},secret:true},
+  token:{ws:'',ov:{},secret:true,by:'auth-service:login › authenticate'},
+  timeout_ms:{ws:'5000',ov:{'notifications-service':'10000'}}
+};
+const envv=v=>v.replace('{env}',env);
+const resolveGlobal=(k,svc)=>{const g=GLOBALS[k];return g.ov[svc]!=null?{v:envv(g.ov[svc]),src:svc}:{v:envv(g.ws),src:'workspace'}};
+const B=['base_url',false,'globals.base_url'];
+const REQ={
+  'auth-service:login':{method:'POST',url:'{{inputs.base_url}}/auth/login',headers:[['Content-Type','application/json']],body:'{\n  "username": "{{inputs.username}}",\n  "password": "{{inputs.password}}"\n}',inputs:[B,['username',true,''],['password',true,'']],outputs:[['token','body','$.token']],resp:{token:'***'}},
+  'auth-service:refresh':{method:'POST',url:'{{inputs.base_url}}/auth/refresh',headers:[['Authorization','Bearer {{inputs.token}}']],body:'{}',inputs:[B,['token',true,'']],outputs:[['token','body','$.token']],resp:{token:'***'}},
+  'auth-service:get_profile':{method:'GET',url:'{{inputs.base_url}}/me',headers:[['Authorization','Bearer {{inputs.token}}'],['Accept','application/json']],body:null,inputs:[B,['token',true,'']],outputs:[['name','body','$.name'],['email','body','$.email']],resp:{id:1042,name:'Demo User',email:'demo@acme.dev',roles:['viewer']}},
+  'orders-service:create_order':{method:'POST',url:'{{inputs.base_url}}/orders',headers:[['Authorization','Bearer {{inputs.token}}'],['Content-Type','application/json']],body:'{\n  "sku": "{{inputs.sku}}",\n  "qty": {{inputs.qty}}\n}',inputs:[B,['token',true,''],['sku',true,''],['qty',false,'1']],outputs:[['order_id','body','$.id'],['total','body','$.total']],resp:{id:'ord_8F2K',status:'pending',total:49.9,currency:'USD',items:[{sku:'SKU-1042',qty:1}]}},
+  'orders-service:get_order':{method:'GET',url:'{{inputs.base_url}}/orders/{{inputs.order_id}}',headers:[['Authorization','Bearer {{inputs.token}}']],body:null,inputs:[B,['token',true,''],['order_id',true,'']],outputs:[['status','body','$.status']],resp:{id:'ord_8F2K',status:'paid',total:49.9}},
+  'orders-service:list_orders':{method:'GET',url:'{{inputs.base_url}}/orders?limit={{inputs.limit}}',headers:[['Authorization','Bearer {{inputs.token}}']],body:null,inputs:[B,['token',true,''],['limit',false,'20']],outputs:[['ids','body','$[*].id']],resp:[{id:'ord_8F2K',status:'paid'},{id:'ord_7C1A',status:'shipped'}]},
+  'payments-service:create_charge':{method:'POST',url:'{{inputs.base_url}}/charges',headers:[['Authorization','Bearer {{inputs.token}}'],['Content-Type','application/json']],body:'{\n  "order_id": "{{inputs.order_id}}",\n  "amount": {{inputs.amount}}\n}',inputs:[B,['token',true,''],['order_id',true,''],['amount',true,'']],outputs:[['charge_id','body','$.id'],['status','body','$.status']],resp:{id:'ch_31QX',status:'succeeded',amount:49.9}},
+  'payments-service:refund':{method:'POST',url:'{{inputs.base_url}}/charges/{{inputs.charge_id}}/refund',headers:[['Authorization','Bearer {{inputs.token}}']],body:'{}',inputs:[B,['token',true,''],['charge_id',true,'']],outputs:[['status','body','$.status']],resp:{id:'ch_31QX',status:'refunded'}},
+  'notifications-service:send_email':{method:'POST',url:'{{inputs.base_url}}/emails',headers:[['Authorization','Bearer {{inputs.token}}'],['Content-Type','application/json']],body:'{\n  "to": "{{inputs.to}}",\n  "template": "order_confirmed",\n  "order_id": "{{inputs.order_id}}"\n}',inputs:[B,['token',true,''],['to',true,''],['order_id',true,'']],outputs:[['message_id','body','$.id']],resp:{id:'msg_7781',status:'queued'}}
+};
+const WF={
+  'auth-service:login':{inputs:{username:{},password:{}},locals:{},steps:[
+    {id:'authenticate',request:'login',with:{username:'inputs.username',password:'inputs.password'},extract:{token:'token'},set_global:{token:'token'}}],
+    outputs:{token:'steps.authenticate.token'}},
+  'orders-service:checkout':{inputs:{sku:{},qty:{},email:{}},locals:{},steps:[
+    {id:'auth',workflow:'auth-service:login',with:{username:'globals.username',password:'globals.password'}},
+    {id:'order',request:'create_order',with:{token:'steps.auth.token',sku:'inputs.sku',qty:'inputs.qty'},extract:{order_id:'order_id',total:'total'},on_status:{'401':{run:'auth-service:login',then:'retry',max:1}}},
+    {id:'charge',request:'payments-service:create_chrge',with:{token:'steps.auth.token',order_id:'steps.order.order_id',amount:'steps.order.total'},extract:{charge_id:'charge_id'}},
+    {id:'notify',request:'notifications-service:send_email',with:{token:'steps.auth.token',order_id:'steps.order.order_id'},extract:{message_id:'message_id'}}],
+    outputs:{order_id:'steps.order.order_id',charge_id:'steps.charge.charge_id',message_id:'steps.notify.message_id'}},
+  'payments-service:pay':{inputs:{token:{},order_id:{},amount:{}},locals:{},steps:[
+    {id:'charge',request:'create_charge',with:{token:'inputs.token',order_id:'inputs.order_id',amount:'inputs.amount'},extract:{charge_id:'charge_id',status:'status'}}],
+    outputs:{charge_id:'steps.charge.charge_id'}}
+};
+const svcOf=key=>key.split(':')[0],nameOf=key=>key.split(':')[1];
+const filesOf=(svc,kind)=>Object.keys(kind==='request'?REQ:WF).filter(k=>svcOf(k)===svc);
+const resolveRef=(ref,ctx)=>ref.includes(':')?{key:ref,svc:svcOf(ref),name:nameOf(ref),cross:svcOf(ref)!==ctx}:{key:ctx+':'+ref,svc:ctx,name:ref,cross:false};
+const target=(s,ctx)=>{const kind=s.request?'request':'workflow',r=resolveRef(s.request||s.workflow,ctx);return {...r,kind,ok:!!(kind==='request'?REQ:WF)[r.key]}};
+const shortRef=(key,ctx)=>svcOf(key)===ctx?nameOf(key):key;
+let curReq='orders-service:create_order',curWf='orders-service:checkout',selStep='order',problems=[];
+
+/* ---------- scope + validation ---------- */
+const targetInputs=(s,ctx,all)=>{const t=target(s,ctx);if(!t.ok)return [];return t.kind==='request'?REQ[t.key].inputs.filter(i=>all||i[1]).map(i=>i[0]):Object.keys(WF[t.key].inputs)};
+const stepOutputs=(s,ctx)=>{const t=target(s,ctx);return t.kind==='workflow'&&t.ok?Object.keys(WF[t.key].outputs):Object.keys(s.extract||{})};
+function scopeOptions(wk,idx){
+  const wf=WF[wk],ctx=svcOf(wk),o=[];
+  Object.keys(GLOBALS).forEach(k=>o.push(['globals','globals.'+k]));
+  Object.keys(wf.inputs).forEach(k=>o.push(['inputs','inputs.'+k]));
+  Object.keys(wf.locals).forEach(k=>o.push(['locals','locals.'+k]));
+  wf.steps.slice(0,idx).forEach(s=>stepOutputs(s,ctx).forEach(x=>o.push(['steps.'+s.id,`steps.${s.id}.${x}`])));
+  return o;
+}
+function lev(a,b){const d=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[b.length]}
+const jsonLines=wk=>JSON.stringify(WF[wk],null,2).split('\n');
+function validate(){
+  const out=[];
+  Object.keys(WF).forEach(wk=>{
+    const ctx=svcOf(wk),lines=jsonLines(wk),file=`${ctx}/workflows/${nameOf(wk)}.json`,ids=new Set();
+    const at=(needle,fallback)=>{const ln=lines.findIndex(l=>l.includes(needle));return ln<0?fallback:{line:ln+1,col:lines[ln].indexOf(needle)+1}};
+    WF[wk].steps.forEach((s,i)=>{
+      const idPos=at(`"id": "${s.id}"`,{line:1,col:1}),base={svc:ctx,wk,file,step:s.id};
+      if(ids.has(s.id))out.push({...base,...idPos,kind:'dup',msg:`Duplicate step id "${s.id}"`});ids.add(s.id);
+      const t=target(s,ctx),ref=s.request||s.workflow;
+      if(!t.ok){
+        const pool=(t.kind==='request'?Object.keys(REQ):Object.keys(WF)).filter(k=>svcOf(k)===t.svc);
+        const near=pool.map(k=>[k,lev(nameOf(k),t.name)]).sort((a,b)=>a[1]-b[1])[0];
+        const svcKnown=!!S(t.svc);
+        out.push({...base,...at(`"${ref}"`,idPos),kind:t.cross?'xref':'unknown',ref,field:t.kind,
+          msg:`Unknown ${t.kind} "${ref}"${!svcKnown?` — no service named "${t.svc}" in this workspace`:near&&near[1]<=3?` — did you mean "${shortRef(near[0],ctx)}"?`:''}`});
+      }else{
+        targetInputs(s,ctx).forEach(inp=>{if(!s.with[inp])out.push({...base,...idPos,kind:'missing',field:'with.'+inp,msg:`Missing binding: required input "${inp}" of ${t.kind} "${shortRef(t.key,ctx)}" is not bound`})});
+      }
+      const valid=new Set(scopeOptions(wk,i).map(o=>o[1]));
+      Object.entries(s.with).forEach(([k,v])=>{if(valid.has(v))return;out.push({...base,...at(`"${v}"`,idPos),kind:'unknown',ref:v,field:'with.'+k,msg:`Unknown reference "${v}"`})});
+      Object.values(s.on_status||{}).forEach(r=>{const rr=resolveRef(r.run,ctx);if(!WF[rr.key])out.push({...base,...at(`"${r.run}"`,idPos),kind:rr.cross?'xref':'unknown',ref:r.run,field:'on_status',msg:`Unknown workflow "${r.run}" in on_status`})});
+      if(t.kind==='workflow'&&t.key===wk)out.push({...base,...idPos,kind:'cycle',msg:`Cycle: workflow "${nameOf(wk)}" calls itself`});
+    });
+  });
+  problems=out;updateBadges();renderProblems();return out;
+}
+const badRefs=()=>new Set(problems.filter(p=>p.ref).map(p=>p.ref));
+const probsIn=svc=>problems.filter(p=>p.svc===svc);
+function setValidateBtn(state){
+  const vb=$('#validate-btn'),n=problems.length;vb.classList.remove('is-ok','is-err');
+  if(state==='busy'){vb.innerHTML='<span><i class="spin" aria-hidden="true"></i>Validating…</span>';return}
+  vb.classList.add(n?'is-err':'is-ok');
+  vb.innerHTML=`<span>${icon(n?'x':'check')}${n?`${n} problem${n>1?'s':''}`:'Valid'}</span>`;
+}
+function updateBadges(){
+  const n=problems.length;setValidateBtn();
+  $('#nav-prob-count').innerHTML=n?`<span class="pill err">${icon('x')}${n}</span>`:`<span class="pill ok">${icon('check')}0</span>`;
+  renderRail();renderSide();
+}
+
+/* ---------- sidebar, rail, focus ---------- */
+const pinned=new Set(['orders-service']),collapsed=new Set();let focusSvc=null,filterQ='';
+const orderedSvcs=()=>[...SVCS].sort((a,b)=>(pinned.has(b.id)-pinned.has(a.id))||SVCS.indexOf(a)-SVCS.indexOf(b));
+function renderRail(){
+  $('#rail').innerHTML=SVCS.map((s,i)=>{const n=probsIn(s.id).length;return `<button class="rail-btn" style="--sh:${s.hue}" data-focus="${s.id}" aria-pressed="${focusSvc===s.id}" aria-label="Focus ${s.id}${n?`, ${n} problems`:''}" title="${s.id} (Alt+${i+1})" aria-keyshortcuts="Alt+${i+1}">${av(s.id)}${n?`<span class="badge tone err" aria-hidden="true">${n}</span>`:''}<span class="rail-key" aria-hidden="true">${i+1}</span></button>`}).join('')+
+  `<hr><button class="rail-btn" data-open="map" aria-label="Service map" title="Service map">${icon('map')}</button><button class="rail-btn" data-open="globals" aria-label="Globals and environments" title="Globals & environments">${icon('globe')}</button>`;
+}
+function itemBtn(key,kind){const r=kind==='request'?REQ[key]:null;return `<li><button class="nav-item" data-open="${kind}" data-key="${key}" data-q="${esc(key+' '+(r?r.method:'flow'))}">${r?mBadge(r.method):mBadge('FLOW')}<span class="mono">${nameOf(key)}</span>${kind==='workflow'&&problems.some(p=>p.wk===key)?`<span class="end"><span class="pill err" aria-label="${problems.filter(p=>p.wk===key).length} problems">${icon('x')}${problems.filter(p=>p.wk===key).length}</span></span>`:''}</button></li>`}
+function renderSide(){
+  $('#svc-list').innerHTML=orderedSvcs().map(s=>{
+    const n=probsIn(s.id).length,open=!collapsed.has(s.id),reqs=filesOf(s.id,'request'),wfs=filesOf(s.id,'workflow');
+    return `<div class="svc${focusSvc===s.id?' is-focus':''}" role="listitem" style="--sh:${s.hue}" data-svc="${s.id}" data-od-id="service-group-${s.id}">
+      <div class="svc-head"><button class="svc-toggle" aria-expanded="${open}" aria-controls="sb-${s.id}">${icon('down').replace('class="ico"','class="ico chev"')}${av(s.id)}<span class="nm">${s.id}</span>${n?`<span class="pill err" style="margin-left:auto" aria-label="${n} problems">${icon('x')}${n}</span>`:''}</button>
+        <span class="svc-acts"><button class="btn btn-xs" data-pin="${s.id}" aria-pressed="${pinned.has(s.id)}" aria-label="Pin ${s.id} to top" title="${pinned.has(s.id)?'Unpin':'Pin to top'}">${icon('star')}</button><button class="btn btn-xs" data-focus="${s.id}" aria-pressed="${focusSvc===s.id}" aria-label="Focus ${s.id} (collapse others)" title="Focus this service">${icon('target')}</button></span></div>
+      <div class="grp-body${open?'':' closed'}" id="sb-${s.id}"${open?'':' inert'}><div><div class="svc-list">
+        ${reqs.length?`<div class="sub-h">Requests</div><ul>${reqs.map(k=>itemBtn(k,'request')).join('')}</ul>`:''}
+        ${wfs.length?`<div class="sub-h">Workflows</div><ul>${wfs.map(k=>itemBtn(k,'workflow')).join('')}</ul>`:''}
+      </div></div></div></div>`}).join('');
+  applyFilter();markCurrent();
+}
+function applyFilter(){
+  const q=filterQ.trim().toLowerCase();let any=false;
+  $$('#svc-list .svc').forEach(g=>{
+    const items=$$('li',g);let hits=0;
+    items.forEach(li=>{const m=!q||$('button',li).dataset.q.toLowerCase().includes(q)||g.dataset.svc.includes(q);li.hidden=!m;if(m)hits++});
+    g.hidden=!!q&&!hits;any=any||hits>0;
+    const body=$('.grp-body',g),tg=$('.svc-toggle',g);
+    if(q&&hits){body.classList.remove('closed');body.removeAttribute('inert');tg.setAttribute('aria-expanded','true')}
+  });
+  $('#no-match').hidden=!q||any;
+}
+function focusService(id,{announceIt=true}={}){
+  focusSvc=focusSvc===id&&announceIt==='toggle'?null:id;
+  SVCS.forEach(s=>s.id===id?collapsed.delete(s.id):collapsed.add(s.id));
+  renderRail();renderSide();
+  const g=$(`#svc-list [data-svc="${id}"]`),side=$('#side');
+  if(g){side.scrollTop=Math.max(0,g.offsetTop-120);g.classList.remove('flash');void g.offsetWidth;g.classList.add('flash');$('.svc-toggle',g).focus({preventScroll:true})}
+  if(curView()==='map')renderMap();
+  setTimeout(moveInd,wait(320));
+  if(announceIt)announce(`Focused ${id}. Other services collapsed.`);
+}
+$('#side-filter').addEventListener('input',e=>{filterQ=e.target.value;applyFilter();moveInd()});
+$('#side-filter').addEventListener('keydown',e=>{if(e.key==='Escape'){e.target.value='';filterQ='';renderSide();e.stopPropagation()}});
+$('#expand-all').onclick=()=>{collapsed.clear();focusSvc=null;renderRail();renderSide();announce('All services expanded.')};
+document.addEventListener('click',e=>{
+  const t=e.target.closest('.svc-toggle');
+  if(t){const id=t.closest('.svc').dataset.svc,open=t.getAttribute('aria-expanded')==='true';open?collapsed.add(id):collapsed.delete(id);
+    const body=$('#sb-'+id);t.setAttribute('aria-expanded',!open);body.classList.toggle('closed',open);open?body.setAttribute('inert',''):body.removeAttribute('inert');moveInd();setTimeout(moveInd,wait(320));return}
+  const p=e.target.closest('[data-pin]');
+  if(p){const id=p.dataset.pin;pinned.has(id)?pinned.delete(id):pinned.add(id);renderSide();announce(`${id} ${pinned.has(id)?'pinned to top':'unpinned'}.`);$(`[data-pin="${id}"]`)?.focus();return}
+  const f=e.target.closest('[data-focus]');
+  if(f){focusService(f.dataset.focus);return}
+});
+function moveInd(){
+  const side=$('#side'),ind=$('#nav-ind'),cur=$('.side .nav-item[aria-current=page]');
+  if(!cur||cur.closest('[inert],[hidden]')||!cur.offsetHeight){ind.style.opacity=0;return}
+  const sr=side.getBoundingClientRect(),r=cur.getBoundingClientRect();
+  ind.style.opacity=1;ind.style.transform=`translateY(${r.top-sr.top+side.scrollTop}px)`;ind.style.height=r.height+'px';
+}
+$('#side').addEventListener('scroll',moveInd);
+
+/* ---------- editor tabs + routing ---------- */
+const views=$$('.view');
+const curView=()=>views.find(v=>!v.hidden)?.dataset.view;
+const SINGLE={welcome:['Welcome','layers'],map:['Service map','map'],globals:['Globals','globe'],problems:['Problems','alert'],run:['Run #57','play']};
+let tabs=[],active=null;
+const tabKey=(view,key)=>key?`${view}|${key}`:view;
+function openTab(view,key,opts={}){
+  const k=tabKey(view,key);if(!tabs.includes(k))tabs.push(k);activate(k,opts);
+}
+function activate(k,{focus=true}={}){
+  active=k;const [view,key]=k.split('|');
+  if(view==='request'&&key!==curReq){curReq=key;renderRequest()}
+  if(view==='workflow'&&key!==curWf){curWf=key;selStep=WF[key].steps[Math.min(1,WF[key].steps.length-1)].id;renderWorkflow()}
+  go(view,{focus});renderTabs();localStorage.setItem('ap3-tabs',JSON.stringify({tabs,active}));
+}
+function closeTab(k){const i=tabs.indexOf(k);tabs.splice(i,1);if(active===k){const n=tabs[Math.min(i,tabs.length-1)];n?activate(n):(tabs=['welcome'],activate('welcome'))}else renderTabs();localStorage.setItem('ap3-tabs',JSON.stringify({tabs,active}))}
+function renderTabs(){
+  $('#etabs').innerHTML=tabs.map(k=>{const [view,key]=k.split('|');const isA=k===active;
+    let lead,label,aria;
+    if(key){const s=S(svcOf(key));lead=av(s.id,'av-xs');label=`<span class="nm">${nameOf(key)}</span>`;aria=`${nameOf(key)} — ${view} in ${s.id}`}
+    else{lead=icon(SINGLE[view][1]);label=SINGLE[view][0];aria=SINGLE[view][0]}
+    return `<div class="etab"${isA?' data-active':''} style="${key?`--sh:${S(svcOf(key)).hue}`:''}"><button class="etab-open" data-tab="${k}" aria-current="${isA?'page':'false'}" aria-label="${aria}">${lead}${label}</button><button class="btn btn-xs etab-x" data-close="${k}" aria-label="Close ${aria}">${icon('x')}</button></div>`}).join('');
+}
+$('#etabs').addEventListener('click',e=>{const c=e.target.closest('[data-close]');if(c){closeTab(c.dataset.close);return}const t=e.target.closest('[data-tab]');if(t)activate(t.dataset.tab)});
+$('#etabs').addEventListener('auxclick',e=>{const t=e.target.closest('[data-tab]');if(t&&e.button===1)closeTab(t.dataset.tab)});
+function cycleTab(d){if(tabs.length<2)return;const i=tabs.indexOf(active);activate(tabs[(i+d+tabs.length)%tabs.length]);$(`[data-tab="${active}"]`)?.focus()}
+function go(view,{focus=true}={}){
+  const prev=curView();
+  views.forEach(v=>{const on=v.dataset.view===view;v.hidden=!on;if(on&&prev!==view){v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter')}});
+  if(view==='map')renderMap();if(view==='globals')renderGlobals();
+  markCurrent();renderCrumbs(view);
+  $('#side').classList.remove('open');$('#menu-btn').setAttribute('aria-expanded','false');
+  requestAnimationFrame(()=>{moveInd();refreshInks();if(view==='workflow')drawLoops()});
+  if(focus){const h=$(`[data-view=${view}] h1`);h&&h.focus({preventScroll:true})}
+}
+function markCurrent(){const view=curView();
+  $$('.side [data-open]').forEach(b=>{let m=b.dataset.open===view&&!('runOld' in b.dataset);if(m&&b.dataset.key)m=b.dataset.key===(view==='request'?curReq:curWf);m?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')});
+  $$('.rail [data-open]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.open===view));
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-open]');if(!b)return;
+  if('runOld' in b.dataset){announce('Older runs are not included in this prototype. Showing run #57.');toast('info','Showing run #57','Older runs are not part of this prototype')}
+  openTab(b.dataset.open,b.dataset.key);
+});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-stub]');if(!b)return;announce(`${b.dataset.stub}: a system dialog opens here.`);toast('info',b.dataset.stub,'The system dialog opens here in the desktop app')});
+
+/* ---------- breadcrumb + popover menus ---------- */
+let menuAnchor=null;
+function openMenu(anchor,html){
+  const m=$('#popmenu');m.innerHTML=html;m.hidden=false;menuAnchor=anchor;anchor.setAttribute('aria-expanded','true');
+  const r=anchor.getBoundingClientRect();m.style.left=Math.min(r.left,innerWidth-330)+'px';m.style.top=(r.bottom+6)+'px';
+  $('[role=menuitem]',m)?.focus();
+}
+function closeMenu(ret=true){const m=$('#popmenu');if(m.hidden)return;m.hidden=true;if(menuAnchor){menuAnchor.setAttribute('aria-expanded','false');if(ret)menuAnchor.focus()}menuAnchor=null}
+$('#popmenu').addEventListener('keydown',e=>{const items=$$('[role=menuitem]',$('#popmenu')),i=items.indexOf(document.activeElement);
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();items[(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()}
+  else if(e.key==='Escape'){e.stopPropagation();closeMenu()}else if(e.key==='Tab')closeMenu(false)});
+$('#popmenu').addEventListener('click',e=>{const it=e.target.closest('[role=menuitem]');if(!it)return;closeMenu(false);
+  if(it.dataset.focus)return;if(it.dataset.svcpick){focusService(it.dataset.svcpick);const f=filesOf(it.dataset.svcpick,'workflow')[0]||filesOf(it.dataset.svcpick,'request')[0];if(f)openTab(REQ[f]?'request':'workflow',f)}});
+document.addEventListener('click',e=>{if(!$('#popmenu').hidden&&!e.target.closest('#popmenu,[aria-haspopup=menu]'))closeMenu(false)});
+const wsMenu=()=>`<div class="mh">Workspace</div><button role="menuitem" data-open="map"><span class="ws-mark" aria-hidden="true" style="width:22px;height:22px;font-size:8.5px">AP</span>acme-platform<small>current</small></button><hr><button role="menuitem" data-stub="Open workspace file">${icon('file')}Open workspace file…</button><button role="menuitem" data-stub="Create workspace">${icon('layers')}Create workspace…</button><button role="menuitem" data-stub="Add service folder">${icon('folder')}Add service folder…</button>`;
+const svcMenu=()=>`<div class="mh">Go to service</div>`+SVCS.map((s,i)=>`<button role="menuitem" data-svcpick="${s.id}">${av(s.id)}${s.id}<small>Alt+${i+1}</small></button>`).join('');
+const fileMenu=svc=>`<div class="mh">${svc}</div>`+[...filesOf(svc,'request').map(k=>[k,'request']),...filesOf(svc,'workflow').map(k=>[k,'workflow'])].map(([k,kind])=>`<button role="menuitem" data-open="${kind}" data-key="${k}">${kind==='request'?mBadge(REQ[k].method):mBadge('FLOW')}<span class="mono">${nameOf(k)}</span></button>`).join('');
+function renderCrumbs(view){
+  const key=view==='request'?curReq:view==='workflow'?curWf:null;
+  const seg=[`<button class="crumb" aria-haspopup="menu" aria-expanded="false" data-menu="ws"><span class="ws-mark" aria-hidden="true" style="width:18px;height:18px;font-size:7.5px;border-radius:5px">AP</span>acme-platform${icon('down')}</button>`];
+  if(key){seg.push(`<button class="crumb" aria-haspopup="menu" aria-expanded="false" data-menu="svc">${av(svcOf(key),'av-xs')}${svcOf(key)}${icon('down')}</button>`);
+    seg.push(`<button class="crumb" aria-haspopup="menu" aria-expanded="false" data-menu="file" data-svc="${svcOf(key)}">${view}s/${nameOf(key)}.json${icon('down')}</button>`)}
+  else seg.push(`<button class="crumb" aria-haspopup="menu" aria-expanded="false" data-menu="svc">${SINGLE[view][0]}${icon('down')}</button>`);
+  $('#crumbs').innerHTML=seg.join('<span class="sep" aria-hidden="true">/</span>');
+}
+$('#crumbs').addEventListener('click',e=>{const c=e.target.closest('[data-menu]');if(!c)return;if(c.getAttribute('aria-expanded')==='true'){closeMenu();return}
+  openMenu(c,c.dataset.menu==='ws'?wsMenu():c.dataset.menu==='svc'?svcMenu():fileMenu(c.dataset.svc))});
+$('#ws-btn').onclick=()=>{const b=$('#ws-btn');b.getAttribute('aria-expanded')==='true'?closeMenu():openMenu(b,wsMenu())};
+
+/* ---------- inks ---------- */
+function placeSeg(){const seg=$('.seg'),on=$('[aria-pressed=true]',seg),ink=$('.seg-ink',seg);if(!on||!on.offsetWidth)return;ink.style.width=on.offsetWidth+'px';ink.style.transform=`translateX(${on.offsetLeft}px)`}
+function refreshInks(){$$('[role=tablist]').forEach(l=>l._ink&&l._ink());placeSeg()}
+function initTabs(list){
+  const tbs=$$('[role=tab]',list);let ink=$('.tab-ink',list);
+  if(!ink){ink=document.createElement('span');ink.className='tab-ink';ink.setAttribute('aria-hidden','true');list.append(ink)}
+  list._ink=()=>{const t=tbs.find(x=>x.getAttribute('aria-selected')==='true');if(!t||!t.offsetWidth)return;ink.style.width=t.offsetWidth+'px';ink.style.transform=`translateX(${t.offsetLeft}px)`};
+  const sel=t=>{tbs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;$('#'+x.getAttribute('aria-controls')).hidden=!on});list._ink()};
+  tbs.forEach((t,i)=>{t.onclick=()=>sel(t);t.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(e.key==='Home'||e.key==='End'){const n=tbs[e.key==='Home'?0:tbs.length-1];sel(n);n.focus()}if(d){const n=tbs[(i+d+tbs.length)%tbs.length];sel(n);n.focus();e.preventDefault()}}});
+  sel(tbs.find(t=>t.getAttribute('aria-selected')==='true')||tbs[list.dataset.tabs==='req'?2:0]);
+}
+
+/* ---------- JSON highlighting ---------- */
+const sref=(ref,bad)=>{const s=S(svcOf(ref));return `<span class="sref${bad?' bad':''}" style="--sh:${s?s.hue:0}">${s?av(s.id,'av-xs'):''}${esc(ref)}</span>`};
+function hlLine(l,bad=new Set()){
+  return l.replace(/("(?:[^"\\]|\\.)*")(\s*:)?|(-?\b\d+(?:\.\d+)?\b)|\b(true|false|null)\b|([{}\[\],])/g,(m,str,colon,num,kw,p)=>{
+    if(str){if(colon)return `<span class="j-key">${esc(str)}</span><span class="j-p">${colon}</span>`;
+      const inner=str.slice(1,-1);
+      if(/^[a-z]+-service:\w+$/.test(inner))return `<span class="j-str">"${sref(inner,bad.has(inner))}"</span>`;
+      if(/^(globals|locals|inputs|steps)\.[\w.]+$/.test(inner))return `<span class="j-str">"<span class="ref ref-${inner.split('.')[0]}${bad.has(inner)?' ref-bad':''}">${esc(inner)}</span>"</span>`;
+      return `<span class="j-str">"${tpl(inner)}"</span>`}
+    if(num)return `<span class="j-num">${num}</span>`;if(kw)return `<span class="j-kw">${kw}</span>`;return `<span class="j-p">${p}</span>`});
+}
+const hlBlock=t=>t.split('\n').map(l=>hlLine(l)).join('\n');
+

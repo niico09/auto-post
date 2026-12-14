@@ -360,3 +360,398 @@ dialog::backdrop{background:oklch(12% .01 265/.5);backdrop-filter:blur(6px);anim
 @media (max-width:600px){.palette-btn .lbl{display:none}.palette-btn{flex:none}.step-wrap{grid-template-columns:1fr}.loop-svg{display:none}.loop-label{position:static;translate:none;width:auto;margin:8px 0 0 24px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{padding:22px}.top-tools #density-btn,.top-tools .env,.logo span{display:none}}
 </style>
 </head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs><linearGradient id="g-ember" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="oklch(82% .14 65)"/><stop offset="1" stop-color="oklch(62% .2 38)"/></linearGradient></defs>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9.5v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-motion" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.8l-10-6.5A1 1 0 0 0 7 5.5z"/></symbol>
+  <symbol id="i-jump" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-6h8v6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7z"/></symbol>
+  <symbol id="i-req" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/><circle cx="5.5" cy="18.5" r="1.5"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/><path d="M6.5 9v3.5a2.5 2.5 0 0 0 2.5 2.5h5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to main content</a>
+<div class="app">
+<header class="top" role="banner" data-od-id="top-bar">
+  <button class="btn btn-ghost btn-icon menu-btn" id="menu-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="side"><svg class="ico"><use href="#i-rows"/></svg></button>
+  <div class="logo" data-od-id="logo">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="url(#g-ember)"/><circle cx="8" cy="8.5" r="2.6" fill="oklch(19% .035 40)"/><circle cx="18" cy="17.5" r="2.6" fill="oklch(19% .035 40)"/><path d="M10.6 8.8c3.8.3 6 2.2 6.9 5.6" fill="none" stroke="oklch(19% .035 40)" stroke-width="2" stroke-linecap="round"/><path d="M15.4 17.6c-3.8-.3-6-2.2-6.9-5.6" fill="none" stroke="oklch(19% .035 40)" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 3"/></svg>
+    <span>auto-post</span></div>
+  <div class="crumbs" id="crumbs" aria-label="Current file">examples/basic</div>
+  <button class="btn palette-btn" id="palette-btn" data-od-id="palette-trigger" aria-keyshortcuts="Control+K"><span style="display:flex;gap:8px;align-items:center"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search files, run commands…</span></span><kbd>Ctrl K</kbd></button>
+  <div class="top-tools">
+    <label class="env" for="env-select"><span>Env</span>
+      <select id="env-select" data-od-id="env-select"><option>local</option><option>staging</option><option>production</option></select></label>
+    <button class="btn" id="validate-btn" data-od-id="validate-btn" aria-describedby="validate-desc"><span>Validate</span></button>
+    <span class="sr-only" id="validate-desc">Validates every file in the project. Opens the Problems panel when issues are found.</span>
+    <span class="pin" aria-hidden="true">3</span>
+    <button class="btn btn-ghost btn-icon" id="theme-btn" aria-pressed="false" aria-label="Light theme" title="Light theme"><svg class="ico"><use href="#i-sun"/></svg></button>
+    <button class="btn btn-ghost btn-icon" id="density-btn" aria-pressed="false" aria-label="Compact density" title="Compact density"><svg class="ico"><use href="#i-rows"/></svg></button>
+    <button class="btn btn-ghost btn-icon" id="motion-btn" aria-pressed="false" aria-label="Reduce motion" title="Reduce motion" data-od-id="reduce-motion-toggle"><svg class="ico"><use href="#i-motion"/></svg></button>
+    <button class="btn btn-ghost" id="notes-btn" aria-pressed="true"><svg class="ico"><use href="#i-note"/></svg>Notes</button>
+  </div>
+</header>
+
+<nav class="side" id="side" aria-label="Project" data-od-id="sidebar">
+  <div class="nav-ind" id="nav-ind" aria-hidden="true"></div>
+  <div style="position:relative;z-index:3">
+    <button class="nav-item proj" id="proj-btn" aria-haspopup="true" aria-expanded="false" aria-controls="proj-menu" data-od-id="project-switcher">
+      <span style="display:flex;gap:9px;align-items:center"><svg class="ico"><use href="#i-folder"/></svg><span class="mono">examples/basic</span></span><svg class="ico"><use href="#i-down"/></svg></button>
+    <div class="menu" id="proj-menu" hidden>
+      <button class="nav-item" aria-current="true" data-go="workflow"><svg class="ico"><use href="#i-check"/></svg><span class="mono">examples/basic</span></button>
+      <button class="nav-item" data-go="welcome"><svg class="ico"><use href="#i-folder"/></svg>Open project folder…</button>
+      <button class="nav-item" data-go="welcome"><svg class="ico"><use href="#i-file"/></svg>Welcome screen</button>
+    </div>
+  </div>
+  <div class="grp">
+    <h2><button class="grp-t" id="h-req" aria-expanded="true" aria-controls="g-req"><svg class="ico"><use href="#i-down"/></svg>Requests</button><span class="pin" aria-hidden="true">2</span></h2>
+    <div class="grp-body" id="g-req"><ul aria-labelledby="h-req" data-od-id="tree-requests">
+      <li><button class="nav-item" data-go="request" data-req="login"><span class="m m-post">POST</span><span class="mono">login</span></button></li>
+      <li><button class="nav-item" data-go="request" data-req="get_profile"><span class="m m-get">GET</span><span class="mono">get_profile</span></button></li>
+      <li><button class="nav-item" data-go="request" data-req="refresh"><span class="m m-post">POST</span><span class="mono">refresh</span></button></li>
+    </ul></div>
+  </div>
+  <div class="grp">
+    <h2><button class="grp-t" id="h-wf" aria-expanded="true" aria-controls="g-wf"><svg class="ico"><use href="#i-down"/></svg>Workflows</button></h2>
+    <div class="grp-body" id="g-wf"><ul aria-labelledby="h-wf" data-od-id="tree-workflows">
+      <li><button class="nav-item" data-go="workflow" data-wf="login"><span class="m m-flow">FLOW</span><span class="mono">login</span><span class="end muted" id="wfc-login">1 step</span></button></li>
+      <li><button class="nav-item" data-go="workflow" data-wf="profile"><span class="m m-flow">FLOW</span><span class="mono">profile</span><span class="end" id="wfc-profile"></span></button></li>
+    </ul></div>
+  </div>
+  <div class="grp">
+    <h2><button class="grp-t" id="h-proj" aria-expanded="true" aria-controls="g-proj"><svg class="ico"><use href="#i-down"/></svg>Project</button></h2>
+    <div class="grp-body" id="g-proj"><ul aria-labelledby="h-proj">
+      <li><button class="nav-item" data-go="globals" data-od-id="nav-globals"><svg class="ico"><use href="#i-globe"/></svg>Globals &amp; environments</button></li>
+      <li><button class="nav-item" data-go="problems" data-od-id="nav-problems"><svg class="ico"><use href="#i-alert"/></svg>Problems<span class="end" id="nav-prob-count"></span></button></li>
+    </ul></div>
+  </div>
+  <div class="grp hist">
+    <h2><button class="grp-t" id="h-runs" aria-expanded="true" aria-controls="g-runs"><svg class="ico"><use href="#i-down"/></svg>Run history</button></h2>
+    <div class="grp-body" id="g-runs"><ul aria-labelledby="h-runs" data-od-id="run-history">
+      <li><button class="nav-item" data-go="run"><span class="pill ok"><svg class="ico"><use href="#i-check"/></svg>Passed</span><span><span class="mono">#42 profile</span><br><small>recovered 1× · 2 min ago</small></span></button></li>
+      <li><button class="nav-item" data-go="run" data-run-old><span class="pill err"><svg class="ico"><use href="#i-x"/></svg>Failed</span><span><span class="mono">#41 profile</span><br><small>401 on me · 1 h ago</small></span></button></li>
+      <li><button class="nav-item" data-go="run" data-run-old><span class="pill ok"><svg class="ico"><use href="#i-check"/></svg>Passed</span><span><span class="mono">#40 login</span><br><small>yesterday</small></span></button></li>
+    </ul></div>
+  </div>
+</nav>
+
+<main id="main" tabindex="-1">
+<!-- WELCOME -->
+<section class="view" data-view="welcome" aria-labelledby="h1-welcome" hidden data-od-id="view-welcome">
+  <div class="welcome">
+    <div class="hero" data-od-id="welcome-hero">
+      <div>
+        <span class="eyebrow"><svg class="ico"><use href="#i-bolt"/></svg>HTTP workflows as JSON</span>
+        <h1 id="h1-welcome" tabindex="-1">Chain requests. Recover from failure. Automatically.</h1>
+        <p>Open a folder of plain JSON files. Requests describe one call; workflows chain them, pass values between steps and re-login when a token expires.</p>
+        <div class="welcome-cta">
+          <button class="btn btn-primary" data-od-id="cta-open-folder" id="open-folder"><svg class="ico"><use href="#i-folder"/></svg>Open project folder… <kbd>Ctrl O</kbd></button>
+          <button class="btn btn-ghost" data-go="workflow" data-wf="profile" data-od-id="cta-example">Start from <span class="mono">examples/basic</span><svg class="ico"><use href="#i-jump"/></svg></button>
+          <span class="pin" aria-hidden="true">1</span>
+        </div>
+      </div>
+      <svg class="chain-svg" viewBox="0 0 440 284" role="img" aria-label="Diagram: POST login, then GET me which recovers from a 401 by logging in again, then POST refresh" data-od-id="hero-chain">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:oklch(var(--solid-l) .15 80)"/></marker></defs>
+        <path class="edge" d="M110 92 C 120 130, 170 144, 200 144"/>
+        <path class="edge" d="M300 170 C 300 200, 270 206, 240 216"/>
+        <path class="edge edge-rec" d="M290 118 C 290 70, 220 40, 178 56" marker-end="url(#arr)"/>
+        <g><rect class="node" x="14" y="40" width="160" height="52" rx="11"/><rect class="mb m-post" x="26" y="57" width="42" height="18" rx="5"/><text class="mt m-post" x="47" y="70" font-size="10" text-anchor="middle">POST</text><text x="78" y="70" font-size="12">/auth/login</text></g>
+        <g><rect class="node node-hi" x="200" y="118" width="160" height="52" rx="11"/><rect class="mb m-get" x="212" y="135" width="42" height="18" rx="5"/><text class="mt m-get" x="233" y="148" font-size="10" text-anchor="middle">GET</text><text x="264" y="148" font-size="12">/me</text>
+          <rect class="mb err" x="300" y="134" width="48" height="20" rx="10"/><text class="mt err" x="324" y="148" font-size="10" text-anchor="middle">401</text></g>
+        <g><rect class="node" x="80" y="196" width="160" height="52" rx="11"/><rect class="mb m-post" x="92" y="213" width="42" height="18" rx="5"/><text class="mt m-post" x="113" y="226" font-size="10" text-anchor="middle">POST</text><text x="144" y="226" font-size="12">/auth/refresh</text></g>
+        <text x="216" y="30" font-size="10.5" class="t-mut">on 401 → login → retry ×1</text>
+        <text x="14" y="274" font-size="10.5" class="t-mut">globals.token  rev 1 → rev 2 → rev 3</text>
+        <circle class="packet" r="4" style="offset-path:path('M110 92 C 120 130, 170 144, 200 144');animation:packet 2.4s cubic-bezier(.45,0,.2,1) infinite"/>
+        <circle class="packet" r="4" style="offset-path:path('M300 170 C 300 200, 270 206, 240 216');animation:packet 2.4s 1.2s cubic-bezier(.45,0,.2,1) infinite"/>
+      </svg>
+    </div>
+    <div class="two">
+      <div class="panel"><div class="panel-head"><h2>Project anatomy</h2></div>
+<pre class="anatomy panel-body" aria-label="Folder structure"><b>my-api/</b>
+├── <b>globals.json</b>        shared values: base_url, token…
+├── <b>requests/</b>
+│   ├── login.json      one HTTP call + inputs/outputs
+│   └── get_profile.json
+└── <b>workflows/</b>
+    └── profile.json    steps, bindings, on_status</pre></div>
+      <div class="panel"><div class="panel-head"><h2>Recent projects</h2></div>
+        <div class="empty"><svg class="ico"><use href="#i-clock"/></svg><span>No recent projects yet. Projects you open will appear here.</span></div></div>
+    </div>
+    <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — first run</h2><ol>
+      <li><span class="pin">1</span><span>One primary action (open a folder) in the ember accent; the example is a ghost button. The headline states the product's differentiator, not a slogan.</span></li>
+      <li><span class="pin">2</span><span>The hero diagram is the real <code>examples/basic</code> chain, including the 401 recovery edge. Moving packets stop under Reduce motion; the static diagram still tells the story and has a text alternative.</span></li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- REQUEST -->
+<section class="view" data-view="request" aria-labelledby="h1-request" hidden data-od-id="view-request">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-req"/></svg></span>
+    <div><h1 id="h1-request" tabindex="-1" class="mono">get_profile</h1><span class="path" id="req-path">requests/get_profile.json</span></div>
+    <div class="actions"><button class="btn" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button></div>
+  </div>
+  <form class="urlbar" id="urlbar" data-od-id="url-bar">
+    <label class="sr-only" for="req-method">Method</label>
+    <select id="req-method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option></select>
+    <label class="sr-only" for="req-url">URL</label>
+    <div class="tplfield"><div class="mirror url-mirror mono" id="url-mirror" aria-hidden="true"><span></span></div><input id="req-url" class="mono" spellcheck="false" autocomplete="off"></div>
+    <button class="btn btn-primary" type="submit" data-od-id="send-btn" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-send"/></svg>Send <kbd>Ctrl ↵</kbd></button>
+    <span class="pin" aria-hidden="true">1</span>
+  </form>
+  <div class="req-grid">
+    <div class="panel" data-od-id="request-config">
+      <div class="tabs" role="tablist" aria-label="Request parts" data-tabs="req">
+        <button role="tab" id="t-params" aria-controls="p-params">Params</button>
+        <button role="tab" id="t-headers" aria-controls="p-headers">Headers <span class="count" id="c-headers"></span></button>
+        <button role="tab" id="t-body" aria-controls="p-body">Body</button>
+        <button role="tab" id="t-inputs" aria-controls="p-inputs">Inputs <span class="count" id="c-inputs"></span></button>
+        <button role="tab" id="t-outputs" aria-controls="p-outputs">Outputs <span class="count" id="c-outputs"></span></button>
+      </div>
+      <div role="tabpanel" id="p-params" aria-labelledby="t-params" tabindex="0"><div class="empty"><span>No query parameters.</span><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>Add parameter</button></div></div>
+      <div role="tabpanel" id="p-headers" aria-labelledby="t-headers" tabindex="0"></div>
+      <div role="tabpanel" id="p-body" aria-labelledby="t-body" tabindex="0"></div>
+      <div role="tabpanel" id="p-inputs" aria-labelledby="t-inputs" tabindex="0"></div>
+      <div role="tabpanel" id="p-outputs" aria-labelledby="t-outputs" tabindex="0"></div>
+    </div>
+    <div class="panel" data-od-id="response-panel" aria-labelledby="h-resp" aria-busy="false" id="resp-panel">
+      <div class="panel-head"><h2 id="h-resp">Response</h2><div class="resp-meta" id="resp-meta" style="margin-left:auto"></div></div>
+      <div id="resp-body"></div>
+    </div>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — request editor</h2><ol>
+    <li><span class="pin">1</span><span>Ctrl+Enter sends from anywhere. While sending, the response shows a shimmer skeleton (static under Reduce motion) and a toast confirms the result; the status bar announces it to screen readers.</span></li>
+    <li><span class="pin">2</span><span>Methods get their own hue (GET green, POST amber, PUT blue, PATCH violet, DELETE red, HEAD cyan) but always keep the text label, so they stay readable in grayscale and for color-blind users.</span></li>
+    <li><span class="pin">3</span><span>Every JSON value in the response is a button. Activating it proposes an extractor with its <code>$.path</code>.</span></li>
+    <li><span class="pin">4</span><span><code>{{inputs.*}}</code> tokens render as violet pills inside the URL, headers and body. The real field stays a plain input, so screen readers and copy/paste get the raw text.</span></li>
+  </ol></aside>
+</section>
+
+<!-- WORKFLOW -->
+<section class="view" data-view="workflow" aria-labelledby="h1-workflow" data-od-id="view-workflow">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-flow"/></svg></span>
+    <div><h1 id="h1-workflow" tabindex="-1" class="mono">profile</h1><span class="path" id="wf-path">workflows/profile.json</span></div>
+    <div class="seg" role="group" aria-label="Editor mode" data-od-id="mode-toggle"><span class="seg-ink" aria-hidden="true"></span>
+      <button aria-pressed="true" data-mode="visual">Visual</button><button aria-pressed="false" data-mode="json">JSON</button>
+    </div>
+    <div class="actions">
+      <button class="btn" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button>
+      <button class="btn btn-primary" id="run-wf" data-od-id="run-workflow-btn" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-play"/></svg>Run workflow <kbd>Ctrl ↵</kbd></button>
+    </div>
+  </div>
+  <div class="gate" id="gate" role="alert" hidden></div>
+  <div class="wf-grid">
+    <div class="panel canvas">
+      <div class="pipeline" id="pipeline" data-od-id="step-pipeline"></div>
+      <ol class="code" id="wf-json" aria-label="Workflow JSON" tabindex="0" hidden></ol>
+    </div>
+    <aside class="panel insp" id="inspector" aria-labelledby="h-insp" data-od-id="step-inspector"></aside>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — workflow builder</h2><ol>
+    <li><span class="pin">4</span><span>The recovery loop is a curved, animated, amber dashed path <em>and</em> a text label (“on 401 → run login → retry ×1”). The inspector exposes the same rule as form fields. Amber is reserved for recovery and warnings.</span></li>
+    <li><span class="pin">5</span><span>Bindings read in data-flow order (<code>globals.token → token</code>). Scopes have fixed hues: globals amber, inputs violet, locals cyan, steps teal — always with the scope name as text.</span></li>
+    <li><span class="pin">6</span><span>Bindings use an ARIA 1.2 combobox grouped by scope. Only scopes visible at that position are offered — <code>me</code> can read <code>steps.session</code>, never a later step.</span></li>
+    <li><span class="pin">7</span><span>Errors are red dashed borders + ✕ icon + message. Run is blocked with an explanation and a link, not a silent disabled button. Fix both <code>rotate</code> bindings to unblock it.</span></li>
+    <li><span class="pin">8</span><span>Motion explains flow: connectors stream top to bottom and cards rise in order (150–300 ms, ease-out). Selection uses the ember glow — the accent's only decorative use.</span></li>
+  </ol></aside>
+</section>
+
+<!-- RUN -->
+<section class="view" data-view="run" aria-labelledby="h1-run" hidden data-od-id="view-run">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-play"/></svg></span>
+    <div><h1 id="h1-run" tabindex="-1">Run <span class="mono">#42 · profile</span></h1><span class="path">14:02:11 · env local · saved version</span></div>
+    <span class="pill ok" id="run-pill"><svg class="ico"><use href="#i-check"/></svg>Passed · recovered 1×</span>
+    <div class="actions"><button class="btn btn-primary" id="rerun" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-loop"/></svg>Re-run <kbd>Ctrl ↵</kbd></button></div>
+  </div>
+  <div class="stats" data-od-id="run-counters">
+    <div class="panel stat"><span class="stat-v" data-stat="sent">5</span><span class="stat-l"><svg class="ico"><use href="#i-send"/></svg>Requests sent</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="ok">4</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 150)"><use href="#i-check"/></svg>2xx responses</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="err">1</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 22)"><use href="#i-x"/></svg>4xx responses</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="rec">1</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 80)"><use href="#i-loop"/></svg>Recoveries</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="ms">522</span><span class="stat-l"><svg class="ico"><use href="#i-clock"/></svg>ms elapsed</span></div>
+  </div>
+  <div class="run-grid">
+    <div style="display:grid;gap:var(--gap)">
+      <div class="panel" data-od-id="run-timeline"><div class="panel-head"><h2 id="h-tl">Timeline</h2><span class="pin" aria-hidden="true">1</span></div>
+        <ol class="timeline" id="timeline" aria-labelledby="h-tl"></ol></div>
+      <div class="panel" data-od-id="run-outputs"><div class="panel-head"><h2>Final outputs</h2><button class="btn btn-ghost" style="margin-left:auto" id="copy-out"><svg class="ico"><use href="#i-copy"/></svg><span>Copy JSON</span></button></div>
+        <div class="panel-body"><pre class="body" id="outputs"></pre></div></div>
+    </div>
+    <div class="panel" data-od-id="run-step-detail" aria-labelledby="h-detail">
+      <div class="panel-head"><h2 id="h-detail">Step detail</h2><span class="pin" aria-hidden="true">2</span></div>
+      <div class="panel-body" id="detail"></div>
+    </div>
+    <aside class="panel scope-col" aria-labelledby="h-scope" data-od-id="scope-inspector">
+      <div class="panel-head"><h2 id="h-scope">Scope inspector</h2><span class="pin" aria-hidden="true">3</span></div>
+      <div class="panel-body" style="display:grid;gap:14px">
+        <div class="scrub"><label for="scrub">Point in time</label><input type="range" id="scrub" min="1" max="5" value="2"><span class="muted" id="scrub-label" style="font-size:12px"></span></div>
+        <div id="scope"></div>
+      </div>
+    </aside>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — run view</h2><ol>
+    <li><span class="pin">1</span><span>Each step moves pending (dashed) → running (pulsing ring + spinner + “Running” text) → passed ✓ / failed ✕. The recovery branch slides in under the 401 only when it happens, on an amber dashed rail.</span></li>
+    <li><span class="pin">2</span><span>Authorization, Cookie and secret globals print as <code>***</code> with a lock icon everywhere. Response-time bars share one scale (the slowest step), so lengths are comparable.</span></li>
+    <li><span class="pin">3</span><span>The time scrubber is a native range input (arrow keys, aria-valuetext). Token changes show as revisions (rev 1 → 2 → 3) without exposing the value.</span></li>
+    <li><span class="pin">4</span><span>Counters tick up as responses arrive. Every step is announced once through the polite aria-live status bar; toasts are visual-only (aria-hidden), so nothing is read twice.</span></li>
+  </ol></aside>
+</section>
+
+<!-- GLOBALS -->
+<section class="view" data-view="globals" aria-labelledby="h1-globals" hidden data-od-id="view-globals">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-globe"/></svg></span>
+    <div><h1 id="h1-globals" tabindex="-1">Globals &amp; environments</h1><span class="path">globals.json</span></div>
+    <div class="actions"><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>Add variable</button><button class="btn btn-primary" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button></div>
+  </div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="globals-table">
+      <caption class="sr-only">Global variables with per-environment overrides</caption>
+      <thead><tr><th scope="col">Key</th><th scope="col">Base value</th><th scope="col">staging</th><th scope="col">production</th><th scope="col">Secret</th><th scope="col">Written by</th></tr></thead>
+      <tbody id="globals-body"></tbody>
+    </table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — globals</h2><ol>
+    <li><span class="pin">1</span><span>Empty override cells say “inherits base” in text, so an absent value is never confused with an empty string.</span></li>
+    <li><span class="pin">2</span><span>Secret is a real checkbox; reveal is a separate toggle button with aria-pressed and a specific label (“Reveal password”).</span></li>
+    <li><span class="pin">3</span><span>“Written by” surfaces which steps mutate a global via <code>set_global</code>, making shared state traceable.</span></li>
+  </ol></aside>
+</section>
+
+<!-- PROBLEMS -->
+<section class="view" data-view="problems" aria-labelledby="h1-problems" hidden data-od-id="view-problems">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-alert"/></svg></span>
+    <div><h1 id="h1-problems" tabindex="-1">Problems</h1><span class="path" id="prob-summary"></span></div>
+    <div class="actions"><button class="btn btn-primary" id="revalidate"><svg class="ico"><use href="#i-loop"/></svg>Validate project</button></div>
+  </div>
+  <div class="filters" role="group" aria-label="Checks" id="checks" data-od-id="validation-checks"></div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="problems-table"><caption class="sr-only">Validation problems</caption>
+      <thead><tr><th scope="col">Severity</th><th scope="col">Problem</th><th scope="col">Location</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+      <tbody id="prob-body"></tbody></table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — problems</h2><ol>
+    <li><span class="pin">1</span><span>Every check is listed, including passing ones, so “0 cycles” is visible confirmation rather than silence.</span></li>
+    <li><span class="pin">2</span><span>Jump to opens the JSON view, flashes the offending line and moves focus there. Locations use <code>file:line:col</code>; the bad reference carries a wavy underline as well as the red tint.</span></li>
+  </ol></aside>
+</section>
+</main>
+
+<footer class="statusbar" role="contentinfo">
+  <div style="display:flex;align-items:center;gap:8px"><span class="live-dot" id="live-dot" aria-hidden="true"></span><div role="status" aria-live="polite" id="live" data-od-id="live-region">Ready.</div></div>
+  <div class="hints" aria-hidden="true"><span><kbd>Ctrl K</kbd> Palette</span><span><kbd>Ctrl ↵</kbd> Send / Run</span><span><kbd>Ctrl S</kbd> Save</span><span><kbd>Esc</kbd> Close</span></div>
+</footer>
+</div>
+<div class="toasts" id="toasts" aria-hidden="true"></div>
+
+<dialog id="palette" aria-label="Command palette" data-od-id="command-palette">
+  <div class="pal-in"><svg class="ico"><use href="#i-search"/></svg>
+    <input id="pal-input" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search files and commands" placeholder="Type a file, command or step…"><kbd>Esc</kbd></div>
+  <ul id="pal-list" role="listbox" aria-label="Results"></ul>
+  <div class="pal-foot" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> Move</span><span><kbd>↵</kbd> Run</span><span><kbd>Esc</kbd> Close</span></div>
+</dialog>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const icon=n=>`<svg class="ico"><use href="#i-${n}"/></svg>`;
+const root=document.documentElement;
+const reduced=()=>root.dataset.motion==='reduce';
+const wait=ms=>reduced()?0:ms;
+const live=$('#live');
+function announce(m){live.textContent='';setTimeout(()=>live.textContent=m,30)}
+const TOAST_ICO={ok:'check',err:'x',warn:'alert',info:'info'};
+function toast(kind,title,detail=''){
+  const t=document.createElement('div');t.className='toast';
+  t.innerHTML=`<span class="toast-ico tone ${kind}">${icon(TOAST_ICO[kind])}</span><div><b>${esc(title)}</b>${detail?`<span>${esc(detail)}</span>`:''}</div>`;
+  $('#toasts').append(t);setTimeout(()=>{t.classList.add('out');setTimeout(()=>t.remove(),wait(220))},3200);
+}
+const mBadge=m=>`<span class="m m-${m.toLowerCase()}">${m}</span>`;
+const SCOPES=['globals','locals','inputs','steps'];
+const scopeOf=r=>SCOPES.includes(r.split('.')[0])?r.split('.')[0]:'bad';
+const tpl=s=>esc(s).replace(/\{\{\s*([\w.*]+)\s*\}\}/g,(m,r)=>`<span class="tpl ref-${scopeOf(r)}">{{${r}}}</span>`);
+
+/* ---------- domain data (examples/basic) ---------- */
+const GLOBALS={
+  base_url:{base:'https://api.example.com',staging:'https://staging.api.example.com',production:null,secret:false,by:''},
+  username:{base:'demo',staging:null,production:null,secret:false,by:''},
+  password:{base:'demo-password',staging:null,production:null,secret:true,by:''},
+  token:{base:'',staging:null,production:null,secret:true,by:'login › authenticate, profile › rotate'}
+};
+const REQ={
+  login:{method:'POST',url:'{{inputs.base_url}}/auth/login',headers:[['Content-Type','application/json']],
+    body:'{\n  "username": "{{inputs.username}}",\n  "password": "{{inputs.password}}"\n}',
+    inputs:[['base_url',true,''],['username',true,''],['password',true,'']],outputs:[['token','body','$.token']]},
+  get_profile:{method:'GET',url:'{{inputs.base_url}}/me',headers:[['Authorization','Bearer {{inputs.token}}'],['Accept','application/json']],
+    body:null,inputs:[['base_url',true,''],['token',true,'']],outputs:[['name','body','$.name'],['email','body','$.email']]},
+  refresh:{method:'POST',url:'{{inputs.base_url}}/auth/refresh',headers:[['Authorization','Bearer {{inputs.token}}']],
+    body:'{}',inputs:[['base_url',true,''],['token',true,'']],outputs:[['token','body','$.token']]}
+};
+const WF={
+  login:{inputs:{base_url:{},username:{},password:{}},locals:{},steps:[
+    {id:'authenticate',request:'login',with:{base_url:'inputs.base_url',username:'inputs.username',password:'inputs.password'},extract:{token:'token'},set_global:{token:'token'}}],
+    outputs:{token:'steps.authenticate.token'}},
+  profile:{inputs:{},locals:{},steps:[
+    {id:'session',workflow:'login',with:{base_url:'globals.base_url',username:'globals.username',password:'globals.password'}},
+    {id:'me',request:'get_profile',with:{base_url:'globals.base_url',token:'globals.token'},extract:{name:'name',email:'email'},on_status:{'401':{run:'login',then:'retry',max:1}}},
+    {id:'rotate',request:'refresh',with:{token:'steps.sesion.token'},extract:{token:'token'},set_global:{token:'token'}}],
+    outputs:{name:'steps.me.name',email:'steps.me.email',token:'globals.token'}}
+};
+let curReq='get_profile',curWf='profile',selStep='me',problems=[];
+
+/* ---------- scope + validation ---------- */
+const targetInputs=s=>s.request?REQ[s.request].inputs.filter(i=>i[1]).map(i=>i[0]):Object.keys(WF[s.workflow].inputs);
+const stepOutputs=s=>s.workflow?Object.keys(WF[s.workflow].outputs):Object.keys(s.extract||{});
+function scopeOptions(w,idx){
+  const wf=WF[w],o=[];
+  Object.keys(GLOBALS).forEach(k=>o.push(['globals','globals.'+k]));
+  Object.keys(wf.inputs).forEach(k=>o.push(['inputs','inputs.'+k]));
+  Object.keys(wf.locals).forEach(k=>o.push(['locals','locals.'+k]));
+  wf.steps.slice(0,idx).forEach(s=>stepOutputs(s).forEach(x=>o.push(['steps.'+s.id,`steps.${s.id}.${x}`])));
+  return o;
+}
+const jsonLines=w=>JSON.stringify(WF[w],null,2).split('\n');
+function validate(){
+  const out=[];
+  Object.keys(WF).forEach(w=>{
+    const lines=jsonLines(w),file=`workflows/${w}.json`,ids=new Set();
+    WF[w].steps.forEach((s,i)=>{
+      const idLine=lines.findIndex(l=>l.includes(`"id": "${s.id}"`));
+      if(ids.has(s.id))out.push({kind:'dup',msg:`Duplicate step id "${s.id}"`,file,w,step:s.id,line:idLine+1,col:7});ids.add(s.id);
+      const valid=new Set(scopeOptions(w,i).map(o=>o[1]));
+      targetInputs(s).forEach(inp=>{if(!s.with[inp])out.push({kind:'missing',msg:`Missing binding: required input "${inp}" of ${s.request?'request':'workflow'} "${s.request||s.workflow}" is not bound`,file,w,step:s.id,field:'with.'+inp,line:idLine+1,col:7})});
+      Object.entries(s.with).forEach(([k,v])=>{if(valid.has(v))return;
+        const last=v.split('.').pop(),near=[...valid].find(x=>x.endsWith('.'+last)&&x.split('.')[0]===v.split('.')[0]);
+        const ln=lines.findIndex(l=>l.includes(`"${v}"`));
+        out.push({kind:'unknown',ref:v,msg:`Unknown reference "${v}"${near?` — did you mean "${near}"?`:''}`,file,w,step:s.id,field:'with.'+k,line:ln+1,col:lines[ln].indexOf('"'+v)+1})});
+      if(s.workflow===w)out.push({kind:'cycle',msg:`Cycle: workflow "${w}" calls itself`,file,w,step:s.id,line:idLine+1,col:7});
+    });
+  });
+  problems=out;updateBadges();renderProblems();return out;
+}

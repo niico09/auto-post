@@ -1,24 +1,13 @@
 //! Verbose logging decorator for any [`HttpClient`].
 
 use async_trait::async_trait;
-use auto_post_core::http::{HttpClient, HttpError, HttpRequest, HttpResponse};
-
-/// Header names whose values are never logged.
-const SENSITIVE_HEADERS: [&str; 4] = [
-    "authorization",
-    "proxy-authorization",
-    "cookie",
-    "set-cookie",
-];
+use auto_post_core::http::{is_sensitive_header, HttpClient, HttpError, HttpRequest, HttpResponse};
 
 const MASK: &str = "***";
 
 /// Value to display for a header, masked when it may carry credentials.
 pub fn display_header_value<'a>(name: &str, value: &'a str) -> &'a str {
-    if SENSITIVE_HEADERS
-        .iter()
-        .any(|sensitive| name.eq_ignore_ascii_case(sensitive))
-    {
+    if is_sensitive_header(name) {
         MASK
     } else {
         value

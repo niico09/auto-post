@@ -1,0 +1,275 @@
+{
+  "info": {
+    "name": "auto-post Postman demo",
+    "description": "Headless collection demonstrating inherited auth, templates, scripts, and assertions.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://api.example.com"
+    },
+    {
+      "key": "demo_user",
+      "value": "demo"
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.variables.set(\"demo_client\", \"auto-post\");"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"response includes a numeric status\", function () {",
+          "    pm.expect(pm.response.code).to.be.a(\"number\");",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Demo API",
+      "item": [
+        {
+          "name": "Authentication",
+          "item": [
+            {
+              "name": "Login with JSON",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.request.headers.upsert({",
+                      "    key: \"X-Demo-Client\",",
+                      "    value: pm.variables.get(\"demo_client\")",
+                      "});"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"login returns a token\", function () {",
+                      "    var body = pm.response.json();",
+                      "    pm.expect(body).to.have.property(\"token\");",
+                      "    pm.environment.set(\"access_token\", body.token);",
+                      "});",
+                      "console.log(\"login status\", pm.response.code);"
+                    ]
+                  }
+                }
+              ],
+              "x-auto-post-assertions": [
+                {
+                  "type": "status_in",
+                  "values": [200, 201]
+                },
+                {
+                  "type": "json_exists",
+                  "path": "$.token"
+                },
+                {
+                  "type": "duration_below_ms",
+                  "value": 2000
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "noauth"
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  },
+                  {
+                    "key": "X-Disabled-Header",
+                    "value": "not-sent",
+                    "type": "text",
+                    "disabled": true
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"username\": \"{{demo_user}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": "{{base_url}}/auth/login"
+              }
+            },
+            {
+              "name": "Login with urlencoded body",
+              "x-auto-post-assertions": [
+                {
+                  "type": "status_equals",
+                  "value": 200
+                },
+                {
+                  "type": "body_contains",
+                  "value": "token"
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "noauth"
+                },
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "urlencoded",
+                  "urlencoded": [
+                    {
+                      "key": "username",
+                      "value": "{{demo_user}}",
+                      "type": "text"
+                    },
+                    {
+                      "key": "password",
+                      "value": "{{demo_password}}",
+                      "type": "text"
+                    },
+                    {
+                      "key": "legacy_option",
+                      "value": "disabled",
+                      "type": "text",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "url": "{{base_url}}/auth/token"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Account",
+          "item": [
+            {
+              "name": "Get profile",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"profile has the demo name\", function () {",
+                      "    pm.expect(pm.response.json().name).to.equal(\"demo\");",
+                      "});",
+                      "pm.test(\"response is fast enough\", function () {",
+                      "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "x-auto-post-assertions": [
+                {
+                  "type": "status_equals",
+                  "value": 200
+                },
+                {
+                  "type": "json_equals",
+                  "path": "$.name",
+                  "value": "demo"
+                },
+                {
+                  "type": "header_contains",
+                  "name": "content-type",
+                  "value": "json"
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": "{{base_url}}/me"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tenant",
+          "description": "This folder overrides the collection bearer auth with an API key header.",
+          "auth": {
+            "type": "apikey",
+            "apikey": [
+              {
+                "key": "key",
+                "value": "X-Tenant-ID"
+              },
+              {
+                "key": "value",
+                "value": "{{tenant_id}}"
+              },
+              {
+                "key": "in",
+                "value": "header"
+              }
+            ]
+          },
+          "item": [
+            {
+              "name": "Get tenant details",
+              "x-auto-post-assertions": [
+                {
+                  "type": "status_equals",
+                  "value": 200
+                },
+                {
+                  "type": "json_exists",
+                  "path": "$.tenant"
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{base_url}}/tenant"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

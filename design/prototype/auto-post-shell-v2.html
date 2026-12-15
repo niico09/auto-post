@@ -755,3 +755,394 @@ function validate(){
   });
   problems=out;updateBadges();renderProblems();return out;
 }
+const badRefs=()=>new Set(problems.filter(p=>p.kind==='unknown').map(p=>p.ref));
+function setValidateBtn(state){
+  const vb=$('#validate-btn'),n=problems.length;vb.classList.remove('is-ok','is-err');
+  if(state==='busy'){vb.innerHTML='<span><i class="spin" aria-hidden="true"></i>Validating…</span>';return}
+  vb.classList.add(n?'is-err':'is-ok');
+  vb.innerHTML=`<span>${icon(n?'x':'check')}${n?`${n} problem${n>1?'s':''}`:'Valid'}</span>`;
+}
+function updateBadges(){
+  const n=problems.length;setValidateBtn();
+  $('#nav-prob-count').innerHTML=n?`<span class="pill err">${icon('x')}${n}</span>`:`<span class="pill ok">${icon('check')}0</span>`;
+  const pn=problems.filter(p=>p.w==='profile').length;
+  $('#wfc-profile').innerHTML=pn?`<span class="pill err" aria-label="${pn} problems">${icon('x')}${pn}</span>`:'<span class="muted">3 steps</span>';
+}
+
+/* ---------- routing + nav indicator ---------- */
+const views=$$('.view');
+const curView=()=>views.find(v=>!v.hidden)?.dataset.view;
+function moveInd(){
+  const side=$('#side'),ind=$('#nav-ind'),cur=$('.side .nav-item[aria-current=page]');
+  if(!cur||cur.closest('[inert]')||!cur.offsetHeight){ind.style.opacity=0;return}
+  const sr=side.getBoundingClientRect(),r=cur.getBoundingClientRect();
+  ind.style.opacity=1;ind.style.transform=`translateY(${r.top-sr.top+side.scrollTop}px)`;ind.style.height=r.height+'px';
+}
+function go(view,{focus=true,req,wf}={}){
+  if(req&&req!==curReq){curReq=req;renderRequest()}
+  if(wf&&wf!==curWf){curWf=wf;selStep=WF[wf].steps[WF[wf].steps.length>1?1:0].id;renderWorkflow()}
+  const prev=curView();
+  views.forEach(v=>{const on=v.dataset.view===view;v.hidden=!on;if(on&&prev!==view){v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter')}});
+  $$('.side [data-go]').forEach(b=>{
+    if(b.closest('.menu'))return;
+    let m=b.dataset.go===view&&!('runOld' in b.dataset);
+    if(m&&b.dataset.req)m=b.dataset.req===curReq;
+    if(m&&b.dataset.wf)m=b.dataset.wf===curWf;
+    m?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  });
+  const c={request:['requests',curReq+'.json'],workflow:['workflows',curWf+'.json'],run:['runs','42'],globals:['globals.json'],problems:['problems']}[view];
+  $('#crumbs').innerHTML=view==='welcome'?'Welcome':`examples/basic / ${c.length>1?c[0]+' / ':''}<b>${c[c.length-1]}</b>`;
+  localStorage.setItem('ap-view',view);
+  $('#side').classList.remove('open');$('#menu-btn').setAttribute('aria-expanded','false');$('#proj-menu').hidden=true;
+  requestAnimationFrame(()=>{moveInd();refreshInks();if(view==='workflow')drawLoops()});
+  if(focus){const h=$(`[data-view=${view}] h1`);h&&h.focus({preventScroll:true})}
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-go]');if(!b)return;
+  if('runOld' in b.dataset){announce('Older runs are not included in this prototype. Showing run #42.');toast('info','Showing run #42','Older runs are not part of this prototype')}
+  go(b.dataset.go,{req:b.dataset.req,wf:b.dataset.wf});
+});
+$$('.grp-t').forEach(b=>b.addEventListener('click',()=>{
+  const body=$('#'+b.getAttribute('aria-controls')),open=b.getAttribute('aria-expanded')==='true';
+  b.setAttribute('aria-expanded',!open);body.classList.toggle('closed',open);open?body.setAttribute('inert',''):body.removeAttribute('inert');
+  moveInd();setTimeout(moveInd,wait(320));
+}));
+$('#side').addEventListener('scroll',moveInd);
+
+/* ---------- inks (tabs, segmented control) ---------- */
+function placeSeg(){const seg=$('.seg'),on=$('[aria-pressed=true]',seg),ink=$('.seg-ink',seg);if(!on||!on.offsetWidth)return;ink.style.width=on.offsetWidth+'px';ink.style.transform=`translateX(${on.offsetLeft}px)`}
+function refreshInks(){$$('[role=tablist]').forEach(l=>l._ink&&l._ink());placeSeg()}
+function initTabs(list){
+  const tabs=$$('[role=tab]',list);let ink=$('.tab-ink',list);
+  if(!ink){ink=document.createElement('span');ink.className='tab-ink';ink.setAttribute('aria-hidden','true');list.append(ink)}
+  list._ink=()=>{const t=tabs.find(x=>x.getAttribute('aria-selected')==='true');if(!t||!t.offsetWidth)return;ink.style.width=t.offsetWidth+'px';ink.style.transform=`translateX(${t.offsetLeft}px)`};
+  const sel=t=>{tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;$('#'+x.getAttribute('aria-controls')).hidden=!on});list._ink()};
+  tabs.forEach((t,i)=>{t.onclick=()=>sel(t);t.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(e.key==='Home'||e.key==='End'){const n=tabs[e.key==='Home'?0:tabs.length-1];sel(n);n.focus()}if(d){const n=tabs[(i+d+tabs.length)%tabs.length];sel(n);n.focus();e.preventDefault()}}});
+  sel(tabs.find(t=>t.getAttribute('aria-selected')==='true')||tabs[list.dataset.tabs==='req'?1:0]);
+}
+
+/* ---------- JSON highlighting ---------- */
+function hlLine(l,bad=new Set()){
+  return l.replace(/("(?:[^"\\]|\\.)*")(\s*:)?|(-?\b\d+(?:\.\d+)?\b)|\b(true|false|null)\b|([{}\[\],])/g,(m,str,colon,num,kw,p)=>{
+    if(str){if(colon)return `<span class="j-key">${esc(str)}</span><span class="j-p">${colon}</span>`;
+      const inner=str.slice(1,-1);
+      if(/^(globals|locals|inputs|steps)\.[\w.]+$/.test(inner))return `<span class="j-str">"<span class="ref ref-${inner.split('.')[0]}${bad.has(inner)?' ref-bad':''}">${esc(inner)}</span>"</span>`;
+      return `<span class="j-str">"${tpl(inner)}"</span>`}
+    if(num)return `<span class="j-num">${num}</span>`;if(kw)return `<span class="j-kw">${kw}</span>`;return `<span class="j-p">${p}</span>`});
+}
+const hlBlock=t=>t.split('\n').map(l=>hlLine(l)).join('\n');
+
+/* ---------- request editor ---------- */
+const RESP={status:200,text:'OK',ms:58,size:'312 B',headers:[['Content-Type','application/json'],['Cache-Control','no-store']],
+  body:{id:1042,name:'Demo User',email:'demo@example.com',plan:{tier:'free',seats:1},roles:['viewer']}};
+let respShown={get_profile:true},sending=false;
+function syncUrl(){const inp=$('#req-url'),m=$('#url-mirror span');m.innerHTML=tpl(inp.value)||'&nbsp;';m.style.transform=`translateX(${-inp.scrollLeft}px)`}
+['input','scroll','keyup','click'].forEach(ev=>$('#req-url').addEventListener(ev,syncUrl));
+function syncMethod(){const s=$('#req-method');s.className='m-'+s.value.toLowerCase()}
+$('#req-method').addEventListener('change',syncMethod);
+function renderRequest(){
+  const r=REQ[curReq];
+  $('#h1-request').textContent=curReq;$('#req-path').textContent=`requests/${curReq}.json`;
+  $('#req-method').value=r.method;syncMethod();$('#req-url').value=r.url;syncUrl();
+  $('#c-headers').textContent=r.headers.length;$('#c-inputs').textContent=r.inputs.length;$('#c-outputs').textContent=r.outputs.length;
+  $('#p-headers').innerHTML=`<table><thead><tr><th scope="col">Header</th><th scope="col">Value</th></tr></thead><tbody>${r.headers.map(h=>`<tr><td class="mono">${esc(h[0])}</td><td class="mono">${tpl(h[1])}</td></tr>`).join('')}</tbody></table><div class="panel-body muted" style="font-size:12px;display:flex;gap:6px;align-items:center;border-top:1px solid var(--border)">${icon('lock')} Authorization and Cookie values print as <code>***</code> in run logs.</div>`;
+  $('#p-body').innerHTML=r.body===null?`<div class="empty"><span>${mBadge(r.method)} requests have no body.</span><span>Switch the method to POST, PUT or PATCH to edit a JSON body.</span></div>`:
+    `<div class="panel-body"><label for="body-ta" class="sr-only">JSON body</label><div class="tplfield"><pre class="mirror body-mirror" id="body-mirror" aria-hidden="true"></pre><textarea id="body-ta" class="body-ed" rows="6" spellcheck="false">${esc(r.body)}</textarea></div></div>`;
+  if(r.body!==null){const ta=$('#body-ta'),mi=$('#body-mirror');const s=()=>{mi.innerHTML=hlBlock(ta.value)+'\n';mi.scrollTop=ta.scrollTop;mi.scrollLeft=ta.scrollLeft};ta.addEventListener('input',s);ta.addEventListener('scroll',s);s()}
+  $('#p-inputs').innerHTML=`<div class="panel-body" style="font-size:12px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border)"><span class="pin" aria-hidden="true">4</span>${icon('info')}<span>Templates in a request can only read <span class="tpl ref-inputs">{{inputs.*}}</span>. Inputs are required unless they have a default.</span></div><table><thead><tr><th scope="col">Input</th><th scope="col">Required</th><th scope="col">Default</th></tr></thead><tbody>${r.inputs.map(i=>`<tr><td><span class="ref ref-inputs">inputs.${i[0]}</span></td><td>${i[1]?'Required':'Optional'}</td><td class="inherit">${i[2]||'none'}</td></tr>`).join('')}</tbody></table>`;
+  $('#p-outputs').innerHTML=`<table><thead><tr><th scope="col">Output</th><th scope="col">From</th><th scope="col">Path</th></tr></thead><tbody>${r.outputs.map(o=>`<tr><td class="mono">${o[0]}</td><td><span class="pill">${o[1]}</span></td><td class="mono j-key">${esc(o[2])}</td></tr>`).join('')}</tbody></table><div class="panel-body muted" style="font-size:12px;border-top:1px solid var(--border)">Tip: activate any value in the response to create an extractor.</div>`;
+  renderResponse();
+}
+function jsonTree(v,path){
+  if(v&&typeof v==='object'){const arr=Array.isArray(v);
+    return `<span class="j-p">${arr?'[':'{'}</span><ul>${Object.entries(v).map(([k,x])=>{const p=arr?`${path}[${k}]`:`${path}.${k}`;return `<li>${arr?'':`<span class="j-key">"${esc(k)}"</span><span class="j-p">: </span>`}${jsonTree(x,p)}</li>`}).join('')}</ul><span class="j-p">${arr?']':'}'}</span>`}
+  return `<button class="jv ${typeof v==='number'?'j-num':'j-str'}" data-path="${esc(path)}" aria-pressed="false" aria-label="${esc(path)} equals ${esc(JSON.stringify(v))}. Create extractor">${esc(JSON.stringify(v))}</button>`;
+}
+function renderResponse(){
+  const meta=$('#resp-meta'),body=$('#resp-body');
+  if(sending){meta.innerHTML='<span class="pill info"><i class="spin" aria-hidden="true"></i>Sending…</span>';body.innerHTML='<div class="skel" aria-hidden="true"><i style="width:40%"></i><i style="width:78%"></i><i style="width:64%"></i><i style="width:85%"></i><i style="width:52%"></i></div>';return}
+  if(!respShown[curReq]){meta.innerHTML='';body.innerHTML=`<div class="empty">${icon('send')}<span>Not sent yet.</span><span>Press <kbd>Ctrl ↵</kbd> or Send. Inputs are prompted when they have no value.</span></div>`;return}
+  const r=curReq==='get_profile'?RESP:{status:200,text:'OK',ms:curReq==='login'?184:77,size:'48 B',headers:[['Content-Type','application/json']],body:{token:'***'}};
+  meta.innerHTML=`<span class="pill ok">${icon('check')}${r.status} ${r.text}</span><span>${r.ms} ms</span><span>${r.size}</span>`;
+  body.innerHTML=`<div class="tabs" role="tablist" aria-label="Response parts" data-tabs="resp"><button role="tab" id="t-rbody" aria-controls="p-rbody">Body</button><button role="tab" id="t-rhead" aria-controls="p-rhead">Headers <span class="count">${r.headers.length}</span></button></div>
+  <div role="tabpanel" id="p-rbody" aria-labelledby="t-rbody"><div class="extract-bar" id="xbar"><span class="pin" aria-hidden="true">3</span>${icon('bolt')}<span>Select a value to create an extractor.</span></div><div class="tree">${jsonTree(r.body,'$')}</div></div>
+  <div role="tabpanel" id="p-rhead" aria-labelledby="t-rhead" tabindex="0"><table><tbody>${r.headers.map(h=>`<tr><td class="mono">${h[0]}</td><td class="mono">${h[1]}</td></tr>`).join('')}</tbody></table></div>`;
+  initTabs($('[data-tabs=resp]'));
+}
+$('#resp-body').addEventListener('click',e=>{
+  const b=e.target.closest('.jv');if(!b)return;
+  $$('.jv').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const p=b.dataset.path,name=p.replace(/^\$\./,'').replace(/[.[\]]+/g,'_').replace(/_$/,'');
+  const x=$('#xbar');x.classList.remove('active');void x.offsetWidth;x.classList.add('active');
+  x.innerHTML=`<span>Extract</span><code class="j-key">${esc(p)}</code><span>from body as</span><label class="sr-only" for="x-name">Output name</label><input id="x-name" class="mono" value="${esc(name)}" style="width:140px"><button class="btn" id="x-add">${icon('plus')}Add extractor</button><button class="btn btn-ghost" id="x-cancel">Cancel</button>`;
+  $('#x-name').focus();
+});
+$('#resp-body').addEventListener('click',e=>{
+  if(e.target.closest('#x-add')){const n=$('#x-name').value.trim(),p=$('.jv[aria-pressed=true]').dataset.path;
+    if(!REQ[curReq].outputs.some(o=>o[0]===n))REQ[curReq].outputs.push([n,'body',p]);
+    renderRequest();announce(`Extractor ${n} added: body ${p}.`);toast('ok','Extractor added',`${n} ← body ${p}`);$('#t-outputs').click()}
+  if(e.target.closest('#x-cancel')){$('#xbar').innerHTML=`${icon('bolt')}<span>Select a value to create an extractor.</span>`;$$('.jv').forEach(x=>x.setAttribute('aria-pressed','false'))}
+});
+$('#urlbar').addEventListener('submit',e=>{e.preventDefault();send()});
+function send(){
+  if(sending)return;sending=true;$('#resp-panel').setAttribute('aria-busy','true');renderResponse();announce(`Sending ${REQ[curReq].method} ${curReq}…`);
+  setTimeout(()=>{sending=false;respShown[curReq]=true;$('#resp-panel').setAttribute('aria-busy','false');renderResponse();
+    const ms=curReq==='get_profile'?58:curReq==='login'?184:77;announce(`${REQ[curReq].method} ${curReq}: 200 OK in ${ms} ms.`);toast('ok',`200 OK · ${ms} ms`,`${REQ[curReq].method} ${curReq}`)},wait(700));
+}
+
+/* ---------- workflow builder ---------- */
+const pillRef=(v,bad)=>`<span class="ref ref-${scopeOf(v)}${bad?' ref-bad':''}">${esc(v)}</span>`;
+function chips(s,i){
+  const valid=new Set(scopeOptions(curWf,i).map(o=>o[1]));
+  const c=Object.entries(s.with).map(([k,v])=>valid.has(v)?`<span class="chip">${pillRef(v)}<i>→</i>${esc(k)}</span>`:`<span class="chip bad">${icon('x')}${pillRef(v,true)}<i>→</i>${esc(k)}<span class="sr-only"> (unknown reference)</span></span>`);
+  targetInputs(s).filter(k=>!s.with[k]).forEach(k=>c.push(`<span class="chip bad">${icon('x')}unbound<i>→</i>${esc(k)}</span>`));
+  return c.join('');
+}
+function renderPipeline(){
+  const wf=WF[curWf];
+  const io=`<div class="io"><span class="chip"><i>inputs</i>${Object.keys(wf.inputs).map(k=>pillRef('inputs.'+k)).join(' ')||'none'}</span><span class="chip"><i>locals</i>${Object.keys(wf.locals).join(', ')||'none'}</span></div>`;
+  const items=wf.steps.map((s,i)=>{
+    const probs=problems.filter(p=>p.w===curWf&&p.step===s.id);
+    const isReq=!!s.request,hcls=isReq?'m-'+REQ[s.request].method.toLowerCase():'m-flow';
+    const kind=isReq?`${mBadge(REQ[s.request].method)}<span>request</span> <code>${s.request}</code>`:`${mBadge('FLOW')}<span>nested workflow</span> <code>${s.workflow}</code>`;
+    const nested=s.workflow?`<div class="nested">${WF[s.workflow].steps.map(c=>`<span class="muted">contains</span> <code>${c.id}</code> ${mBadge(REQ[c.request].method)} <code>${c.request}</code>${c.set_global?`<span class="flag tone ref-globals">${icon('up')}set_global ${Object.keys(c.set_global).join(', ')}</span>`:''}`).join('')}</div>`:'';
+    const rec=s.on_status?Object.entries(s.on_status)[0]:null;
+    return `<li class="step-wrap">
+      <article class="step${s.id===selStep?' is-selected':''}${probs.length?' has-error':''}" data-step="${s.id}" aria-labelledby="sid-${s.id}" data-od-id="step-card-${s.id}">
+        <div class="step-head"><span class="step-ico tone ${hcls}" aria-hidden="true">${icon(isReq?'req':'flow')}</span>
+          <div style="display:grid"><span class="step-n">STEP ${i+1}</span>
+          <button class="step-id" id="sid-${s.id}" aria-pressed="${s.id===selStep}" aria-label="Step ${i+1}: ${s.id}${probs.length?`, ${probs.length} problems`:''}">${s.id}</button></div>
+          <span class="kind">${kind}</span>
+          ${probs.length?`<span class="pill err" style="margin-left:auto">${icon('x')}${probs.length} problem${probs.length>1?'s':''}</span>`:''}
+          ${i===0&&curWf==='profile'?'<span class="pin" aria-hidden="true" style="margin-left:auto">5</span>':''}</div>
+        <div class="row"><span class="row-label">with</span>${chips(s,i)}</div>
+        ${s.extract?`<div class="row"><span class="row-label">extract</span>${Object.entries(s.extract).map(([k,v])=>`<span class="chip">${v}<i>→</i>${pillRef(`steps.${s.id}.${k}`)}</span>`).join('')}</div>`:''}
+        ${s.set_global?`<div class="row"><span class="row-label">set_global</span>${Object.entries(s.set_global).map(([k,v])=>`<span class="flag tone ref-globals">${icon('up')}globals.${k} ← ${v}</span>`).join('')}</div>`:''}
+        ${rec?`<div class="row"><span class="row-label">on_status</span><span class="chip"><span class="pill warn">${icon('alert')}${rec[0]}</span><i>→</i>run ${rec[1].run}<i>→</i>${rec[1].then} ×${rec[1].max}</span></div>`:''}
+        ${nested}
+      </article>
+      <div class="loop-col">${rec?`<svg class="loop-svg" aria-hidden="true"><defs><marker id="lp-arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z"/></marker></defs><path class="lp" marker-end="url(#lp-arr)"/></svg><div class="loop-label"><span class="pin" aria-hidden="true" style="position:absolute;right:-8px;top:-8px">4</span><b style="color:oklch(var(--ink-l) var(--ink-c) 80)">${icon('alert')}on ${rec[0]}</b><span>${icon('jump')}run ${rec[1].run}</span><span>${icon('loop')}retry ×${rec[1].max}</span></div>`:''}</div>
+    </li>${i<wf.steps.length-1?'<li class="connector" aria-hidden="true"></li>':''}`;
+  }).join('');
+  const outs=`<li class="connector" aria-hidden="true"></li><li class="step-wrap"><div class="step" style="cursor:default;background:var(--bg-2)"><div class="step-head"><span class="step-ico tone ok" aria-hidden="true">${icon('check')}</span><h3>Outputs</h3><span class="muted" style="font-size:12px">printed as JSON after the run</span></div><div class="row">${Object.entries(wf.outputs).map(([k,v])=>`<span class="chip">${pillRef(v)}<i>→</i>${k}</span>`).join('')}</div></div></li>`;
+  $('#pipeline').innerHTML=`${io}<h2 class="sr-only">Steps</h2><ol class="steps">${items}${outs}</ol><button class="btn add-step">${icon('plus')}Add step</button>`;
+  requestAnimationFrame(drawLoops);
+}
+function drawLoops(){$$('#pipeline .loop-svg').forEach(svg=>{const card=svg.parentElement.previousElementSibling,h=card.offsetHeight;if(!h)return;const y1=h-24,y0=24;
+  svg.setAttribute('viewBox',`0 0 64 ${h}`);svg.style.height=h+'px';$('.lp',svg).setAttribute('d',`M0 ${y1} C 60 ${y1}, 60 ${y0}, 6 ${y0}`)})}
+window.addEventListener('resize',()=>{drawLoops();moveInd();refreshInks()});
+$('#pipeline').addEventListener('click',e=>{const st=e.target.closest('.step[data-step]');if(!st)return;selStep=st.dataset.step;
+  $$('#pipeline .step[data-step]').forEach(x=>{const on=x.dataset.step===selStep;x.classList.toggle('is-selected',on);$('.step-id',x).setAttribute('aria-pressed',on)});
+  renderInspector();if(e.target.closest('.step-id'))$(`#sid-${selStep}`).focus()});
+function renderInspector(){
+  const wf=WF[curWf],i=wf.steps.findIndex(s=>s.id===selStep),s=wf.steps[i];
+  const allInputs=s.request?REQ[s.request].inputs.map(x=>x[0]):Object.keys(WF[s.workflow].inputs);
+  const rows=allInputs.map(k=>bindRow(k,s.with[k]||'')).join('');
+  const rec=s.on_status?Object.entries(s.on_status)[0]:null;
+  $('#inspector').innerHTML=`<section style="flex-direction:row;align-items:center;gap:10px"><span class="step-ico tone ${s.request?'m-'+REQ[s.request].method.toLowerCase():'m-flow'}" aria-hidden="true">${icon(s.request?'req':'flow')}</span><div><h2 id="h-insp">Step <span class="mono">${s.id}</span></h2><span class="muted" style="font-size:12px">${s.request?'request':'workflow'} <code>${s.request||s.workflow}</code></span></div></section>
+  <section aria-labelledby="h-with"><div style="display:flex;gap:6px;align-items:center"><h3 id="h-with">with — input bindings</h3><span class="pin" aria-hidden="true">6</span></div>
+    <p class="muted" style="margin:0;font-size:12px;line-height:1.9">Type a scope: ${SCOPES.map(x=>`<span class="ref ref-${x}">${x}.</span>`).join(' ')} — <kbd>↑</kbd><kbd>↓</kbd> move, <kbd>↵</kbd> pick.</p>${rows}</section>
+  <section aria-labelledby="h-ext"><h3 id="h-ext">extract</h3>${s.extract?`<div class="row">${Object.entries(s.extract).map(([k,v])=>`<span class="chip">${v}<i>→</i>${k}</span>`).join('')}</div>`:'<span class="muted">None</span>'}</section>
+  <section aria-labelledby="h-rec"><h3 id="h-rec">on_status — recovery</h3>${rec?`<div class="rule">
+    <label for="r-code">Status</label><select id="r-code"><option>${rec[0]}</option><option>403</option><option>429</option><option>5xx</option></select>
+    <label for="r-run">Run</label><select id="r-run" class="mono"><option>login</option><option>profile</option></select>
+    <label for="r-then">Then</label><select id="r-then"><option>retry</option><option>fail</option><option>continue</option></select>
+    <label for="r-max">Max retries</label><input id="r-max" type="number" min="0" max="5" value="${rec[1].max}" style="width:76px"></div>`:`<span class="muted">No recovery rule.</span><button class="btn" style="align-self:flex-start">${icon('plus')}Add rule</button>`}</section>
+  <section aria-labelledby="h-sg"><h3 id="h-sg">set_global</h3>${s.set_global?Object.entries(s.set_global).map(([k,v])=>`<span class="flag tone ref-globals" style="align-self:flex-start">${icon('up')}globals.${k} ← ${v}</span>`).join(''):'<span class="muted">Does not write globals.</span>'}</section>`;
+  $$('#inspector .combo').forEach(initCombo);
+}
+function bindRow(k,v){
+  const req=targetInputs(WF[curWf].steps.find(s=>s.id===selStep)).includes(k);
+  return `<div class="bind"><label for="b-${k}">${k}<span>${req?'required':'optional'}</span></label>
+    <div class="combo" data-key="${k}"><input id="b-${k}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lb-${k}" aria-describedby="e-${k}" value="${esc(v)}" placeholder="Bind a value…" autocomplete="off" spellcheck="false">
+    <ul role="listbox" id="lb-${k}" aria-label="Values for ${k}" hidden></ul></div>
+    <div id="e-${k}" class="field-err"></div></div>`;
+}
+function initCombo(box){
+  const inp=$('input',box),lb=$('ul',box),k=box.dataset.key,i=WF[curWf].steps.findIndex(s=>s.id===selStep),opts=scopeOptions(curWf,i);
+  let act=-1,list=[];
+  const err=()=>{const v=inp.value.trim(),ok=opts.some(o=>o[1]===v),req=targetInputs(WF[curWf].steps[i]).includes(k);
+    const e=$('#e-'+k);e.innerHTML=!v?(req?`${icon('x')}Missing binding — required input`:''):ok?'':`${icon('x')}Unknown reference`;inp.setAttribute('aria-invalid',!!e.textContent)};
+  const draw=()=>{const q=inp.value.trim().toLowerCase();list=opts.filter(o=>o[1].toLowerCase().includes(q));if(!list.length)list=opts;
+    let g='',h='';list.forEach((o,n)=>{if(o[0]!==g){g=o[0];h+=`<li class="grp" role="presentation">${g}</li>`}h+=`<li role="option" id="op-${k}-${n}" aria-selected="${n===act}" data-v="${o[1]}">${pillRef(o[1])}</li>`});lb.innerHTML=h};
+  const open=on=>{lb.hidden=!on;inp.setAttribute('aria-expanded',on);if(on)draw();else inp.removeAttribute('aria-activedescendant')};
+  const pick=v=>{inp.value=v;open(false);commit()};
+  const commit=()=>{const s=WF[curWf].steps[i],v=inp.value.trim(),before=problems.length;if(v)s.with[k]=v;else delete s.with[k];validate();renderPipeline();renderJSON();err();
+    announce(`${k} bound to ${v||'nothing'}. ${problems.length?problems.length+' problems remain.':'No problems.'}`);
+    if(!problems.length&&before){toast('ok','All problems fixed','profile is valid and ready to run');$('#gate').hidden=true}};
+  inp.addEventListener('input',()=>{act=-1;open(true)});
+  inp.addEventListener('focus',()=>open(true));
+  inp.addEventListener('blur',()=>setTimeout(()=>open(false),120));
+  inp.addEventListener('change',commit);
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(lb.hidden)open(true);act=(act+(e.key==='ArrowDown'?1:-1)+list.length)%list.length;draw();inp.setAttribute('aria-activedescendant',`op-${k}-${act}`)}
+    else if(e.key==='Enter'&&!lb.hidden&&act>=0){e.preventDefault();pick(list[act][1])}
+    else if(e.key==='Escape'&&!lb.hidden){e.stopPropagation();open(false)}
+  });
+  lb.addEventListener('mousedown',e=>{const o=e.target.closest('[role=option]');if(o){e.preventDefault();pick(o.dataset.v)}});
+  err();
+}
+function renderJSON(hlLn){const bad=badRefs();
+  $('#wf-json').innerHTML=jsonLines(curWf).map((l,n)=>`<li id="ln-${n+1}"${n+1===hlLn?' class="hl" aria-current="true"':''}>${hlLine(l,bad)}</li>`).join('');
+}
+function setMode(m,hl){$$('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));placeSeg();
+  $('#pipeline').hidden=m!=='visual';$('#wf-json').hidden=m!=='json';renderJSON(hl);if(m==='visual')requestAnimationFrame(drawLoops)}
+$$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+function renderWorkflow(){$('#h1-workflow').textContent=curWf;$('#wf-path').textContent=`workflows/${curWf}.json`;$('#gate').hidden=true;renderPipeline();renderInspector();renderJSON()}
+function runWorkflow(){
+  const n=problems.filter(p=>p.w===curWf).length;
+  if(n){const g=$('#gate');g.hidden=false;g.innerHTML=`<span class="gate-ico tone err">${icon('x')}</span><span><b>Run blocked.</b> ${curWf} has ${n} validation problem${n>1?'s':''}. Fix them before running.</span><button class="btn" data-go="problems" style="margin-left:auto">View problems${icon('jump')}</button>`;
+    toast('err','Run blocked',`${n} validation problem${n>1?'s':''} in ${curWf}`);announce(`Run blocked: ${n} validation problems.`);return}
+  go('run');playRun();
+}
+$('#run-wf').onclick=runWorkflow;
+
+/* ---------- run view ---------- */
+const RUN=[
+  {id:'session',title:'session',sub:'nested workflow login › authenticate',method:'POST',url:'https://api.example.com/auth/login',status:200,text:'OK',ms:184,note:'set_global token → rev 1',
+    reqH:[['Content-Type','application/json']],reqB:'{\n  "username": "demo",\n  "password": "***"\n}',resH:[['Content-Type','application/json'],['Set-Cookie','***']],resB:'{ "token": "***" }'},
+  {id:'me',title:'me',sub:'attempt 1',method:'GET',url:'https://api.example.com/me',status:401,text:'Unauthorized',ms:41,note:'on_status 401 → run login',
+    reqH:[['Authorization','***'],['Accept','application/json']],reqB:null,resH:[['WWW-Authenticate','Bearer error="invalid_token"']],resB:'{ "error": "token_expired" }'},
+  {id:'login',title:'recovery: login',sub:'login › authenticate',recovery:true,method:'POST',url:'https://api.example.com/auth/login',status:200,text:'OK',ms:162,note:'set_global token → rev 2',
+    reqH:[['Content-Type','application/json']],reqB:'{\n  "username": "demo",\n  "password": "***"\n}',resH:[['Content-Type','application/json']],resB:'{ "token": "***" }'},
+  {id:'me',title:'me',sub:'retry 1 of 1',recovery:true,method:'GET',url:'https://api.example.com/me',status:200,text:'OK',ms:58,note:'extract name, email',
+    reqH:[['Authorization','***'],['Accept','application/json']],reqB:null,resH:[['Content-Type','application/json']],resB:'{\n  "id": 1042,\n  "name": "Demo User",\n  "email": "demo@example.com"\n}'},
+  {id:'rotate',title:'rotate',sub:'request refresh',method:'POST',url:'https://api.example.com/auth/refresh',status:200,text:'OK',ms:77,note:'set_global token → rev 3',
+    reqH:[['Authorization','***']],reqB:'{}',resH:[['Content-Type','application/json']],resB:'{ "token": "***" }'}
+];
+const MAXMS=Math.max(...RUN.map(r=>r.ms)),tokRev=[1,1,2,2,3];
+let runSel=1,runDone=5,running=-1,playing=null,seen=new Set([0,1,2,3,4]);
+function renderTimeline(){
+  $('#timeline').innerHTML=RUN.map((r,i)=>{
+    if(r.recovery&&runDone<2)return '';
+    const done=i<runDone,ok=r.status<400,st=done?(ok?'st-ok':'st-err'):i===running?'st-run':'st-pending';
+    const enter=!seen.has(i)?' enter':'';seen.add(i);
+    const dot=done?icon(ok?'check':'x'):i===running?'<i class="spin"></i>':'';
+    const pill=done?`<span class="pill ${ok?'ok':'err'}">${icon(ok?'check':'x')}${r.status} ${r.text}</span>`:i===running?'<span class="pill info"><i class="spin" aria-hidden="true"></i>Running</span>':'<span class="pill">Pending</span>';
+    return `<li class="tl ${st}${r.recovery?' recovery':''}${enter}"><span class="dot" aria-hidden="true">${dot}</span>
+    <button aria-current="${i===runSel}" data-i="${i}" data-od-id="timeline-${i}"><span class="tl-line"><b class="mono">${r.title}</b>${mBadge(r.method)}${pill}</span>
+    <small>${r.sub}</small>${done?`<span class="tbar ${ok?'ok':'err'}"><span><i style="--v:${r.ms};--max:${MAXMS}"></i></span>${r.ms} ms</span><small>${icon(r.note.startsWith('on_status')?'loop':r.note.startsWith('set')?'up':'jump')}${r.note}</small>`:''}</button></li>`}).join('');
+}
+$('#timeline').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;runSel=+b.dataset.i;if(runSel<runDone)$('#scrub').value=runSel+1;renderTimeline();renderDetail();renderScope();$(`#timeline [data-i="${runSel}"]`).focus()});
+const kv=rows=>`<dl class="kv">${rows.map(r=>`<dt>${esc(r[0])}</dt><dd>${r[1]==='***'?`<span class="masked">${icon('lock')}*** <span class="muted">(masked)</span></span>`:esc(r[1])}</dd>`).join('')}</dl>`;
+function renderDetail(){
+  const r=RUN[runSel],ok=r.status<400;
+  if(runSel>=runDone){$('#detail').innerHTML=`<div class="skel" aria-hidden="true"><i style="width:35%"></i><i style="width:70%"></i><i style="width:90%"></i><i style="width:60%"></i></div><p class="muted" style="margin:0 16px 12px">Waiting for <code>${r.title}</code>…</p>`;return}
+  $('#detail').innerHTML=`<div class="detail-grid"><div class="tl-line"><h3 class="mono" style="font-size:15px">${r.title}</h3><span class="pill ${ok?'ok':'err'}">${icon(ok?'check':'x')}${r.status} ${r.text}</span><span class="muted">${r.ms} ms</span></div>
+  <div class="req-line">${mBadge(r.method)}<code>${r.url}</code></div>
+  <div class="two"><div style="display:grid;gap:8px;align-content:start;min-width:0"><h3>Request headers</h3>${kv(r.reqH)}<h3>Request body</h3>${r.reqB?`<pre class="body">${hlBlock(r.reqB)}</pre>`:'<span class="muted">No body</span>'}</div>
+  <div style="display:grid;gap:8px;align-content:start;min-width:0"><h3>Response headers</h3>${kv(r.resH)}<h3>Response body</h3><pre class="body">${hlBlock(r.resB)}</pre></div></div>
+  ${r.status===401?`<div class="gate warn"><span class="gate-ico tone warn">${icon('loop')}</span><span><b>Recovery triggered.</b> on_status 401 matched on <code>me</code> → ran workflow <code>login</code>, then retried <code>me</code> (1 of max 1).</span></div>`:''}</div>`;
+}
+function renderScope(){
+  const v=Math.max(0,Math.min(+$('#scrub').value-1,runDone-1)),changed=runDone>0&&v>0&&tokRev[v]!==tokRev[v-1];
+  $('#scrub').setAttribute('aria-valuetext',`After step ${v+1} of 5: ${RUN[v].title}, ${RUN[v].sub}`);
+  $('#scrub-label').textContent=runDone?`After ${v+1}/5 — ${RUN[v].title} (${RUN[v].sub})`:'Run starting…';
+  const lock=`<span class="masked">${icon('lock')}***</span>`;
+  const steps=[];if(runDone>0)steps.push(['steps.session.token',lock]);if(runDone>3&&v>=3)steps.push(['steps.me.name','"Demo User"'],['steps.me.email','"demo@example.com"']);if(runDone>4&&v>=4)steps.push(['steps.rotate.token',lock]);
+  $('#scope').innerHTML=`<h3><span class="ref ref-globals">globals</span></h3><dl class="kv" style="margin:8px 0 14px"><dt>base_url</dt><dd>"https://api.example.com"</dd><dt>username</dt><dd>"demo"</dd><dt>password</dt><dd>${lock} <span class="muted">secret</span></dd><dt>token</dt><dd>${runDone?`${lock} rev ${tokRev[v]}${changed?'<span class="diff tone warn">changed</span>':''}`:'<span class="muted">not set yet</span>'}</dd></dl>
+  <h3><span class="ref ref-locals">locals</span></h3><p class="muted" style="margin:6px 0 14px">none</p><h3><span class="ref ref-steps">steps</span></h3><dl class="kv" style="margin-top:8px">${steps.map(s=>`<dt>${s[0]}</dt><dd>${s[1]}</dd>`).join('')||'<dt>—</dt><dd class="muted">no steps finished yet</dd>'}</dl>`;
+}
+$('#scrub').addEventListener('input',()=>{runSel=Math.max(0,Math.min(+$('#scrub').value-1,runDone-1));renderTimeline();renderDetail();renderScope()});
+const OUT=JSON.stringify({name:'Demo User',email:'demo@example.com',token:'***'},null,2);
+$('#outputs').innerHTML=hlBlock(OUT);
+$('#copy-out').onclick=()=>{const b=$('#copy-out');navigator.clipboard?.writeText(OUT).catch(()=>{});
+  b.innerHTML=`<svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 150)"><use href="#i-check"/></svg><span style="animation:morph var(--t2) var(--ease)">Copied</span>`;announce('Outputs copied as JSON.');
+  setTimeout(()=>b.innerHTML=`${icon('copy')}<span>Copy JSON</span>`,1600)};
+function stats(){const d=RUN.slice(0,runDone);return{sent:d.length,ok:d.filter(r=>r.status<400).length,err:d.filter(r=>r.status>=400).length,rec:d.some(r=>r.recovery)?1:0,ms:d.reduce((a,r)=>a+r.ms,0)}}
+function tick(){const s=stats();$$('[data-stat]').forEach(el=>{const to=s[el.dataset.stat],from=+el.textContent||0;if(to===from)return;
+  if(reduced()){el.textContent=to;return}const t0=performance.now(),d=320;const f=t=>{const p=Math.min(1,(t-t0)/d),e=1-Math.pow(1-p,3);el.textContent=Math.round(from+(to-from)*e);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})}
+function setRunPill(state){const p=$('#run-pill');if(state==='run'){p.className='pill info';p.innerHTML='<i class="spin" aria-hidden="true"></i>Running…'}else{p.className='pill ok';p.innerHTML=`${icon('check')}Passed · recovered 1×`}}
+function playRun(){
+  clearTimeout(playing);runDone=0;runSel=0;running=0;seen=new Set([0,1,4]);$('#scrub').value=1;
+  setRunPill('run');$('#live-dot').classList.add('busy');renderTimeline();renderDetail();renderScope();tick();
+  announce('Run started: profile, 5 requests planned.');
+  const advance=()=>{
+    const r=RUN[running];runDone++;runSel=runDone-1;$('#scrub').value=runDone;
+    announce(`Step ${runDone} of 5, ${r.title}: ${r.status} ${r.text}.${r.status===401?' Recovering: running login, then retry.':''}`);
+    if(r.status===401)toast('warn','401 on me — recovering','Running login, then retry ×1');
+    running=runDone<RUN.length?runDone:-1;renderTimeline();renderDetail();renderScope();tick();
+    if(running>=0)playing=setTimeout(advance,wait(Math.max(420,RUN[running].ms*3.4)));
+    else{setRunPill('done');$('#live-dot').classList.remove('busy');setTimeout(()=>{announce('Run passed in 522 ms. Recovered once. Outputs: name, email, token.');toast('ok','Run #42 passed','522 ms · recovered 1×')},wait(300))}
+  };
+  playing=setTimeout(advance,wait(Math.max(420,RUN[0].ms*3.4)));
+}
+$('#rerun').onclick=playRun;
+
+/* ---------- globals ---------- */
+function renderGlobals(){
+  $('#globals-body').innerHTML=Object.entries(GLOBALS).map(([k,g])=>{
+    const val=g.secret?`<div class="secret-cell"><span class="mono" id="gv-${k}">${g.base?'••••••••':'<span class="inherit">set at runtime</span>'}</span>${g.base?`<button class="btn btn-ghost btn-icon" aria-pressed="false" aria-label="Reveal ${k}" data-reveal="${k}">${icon('eye')}</button>`:''}</div>`:`<label class="sr-only" for="gb-${k}">${k} base value</label><input id="gb-${k}" class="mono" value="${esc(g.base)}">`;
+    const ov=e=>g[e]?`<span class="mono">${esc(g[e])}</span>`:'<span class="inherit">inherits base</span>';
+    return `<tr><th scope="row" style="text-transform:none;letter-spacing:0;font-weight:500">${pillRef('globals.'+k)}</th><td>${val}</td><td>${ov('staging')}</td><td>${ov('production')}</td>
+    <td><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" style="min-height:18px;width:18px;accent-color:var(--accent)" ${g.secret?'checked':''}>Secret</label></td><td class="mono" style="font-size:12px">${g.by?`<span class="flag tone ref-globals">${icon('up')}${g.by}</span>`:'<span class="inherit">only this file</span>'}</td></tr>`}).join('');
+}
+$('#globals-body').addEventListener('click',e=>{const b=e.target.closest('[data-reveal]');if(!b)return;const k=b.dataset.reveal,on=b.getAttribute('aria-pressed')!=='true';
+  b.setAttribute('aria-pressed',on);b.innerHTML=icon(on?'eyeoff':'eye');$('#gv-'+k).textContent=on?GLOBALS[k].base:'••••••••'});
+
+/* ---------- problems ---------- */
+const CHECKS=[['unknown','Unknown references'],['missing','Missing bindings'],['dup','Duplicate step ids'],['cycle','Cycles'],['json','Malformed JSON']];
+function renderProblems(){
+  const files=new Set(problems.map(p=>p.file)).size;
+  $('#prob-summary').textContent=problems.length?`${problems.length} error${problems.length>1?'s':''} in ${files} file${files>1?'s':''}`:'No problems found';
+  $('#checks').innerHTML=CHECKS.map(([k,l])=>{const n=problems.filter(p=>p.kind===k).length;return `<span class="pill ${n?'err':'ok'}">${icon(n?'x':'check')}${l}: ${n}</span>`}).join('')+'<span class="pin" aria-hidden="true">1</span>';
+  $('#prob-body').innerHTML=problems.length?problems.map((p,n)=>`<tr><td><span class="pill err">${icon('x')}Error</span></td><td>${esc(p.msg)}<br><small class="muted">step <code>${p.step}</code>${p.field?` › <code>${p.field}</code>`:''}</small></td><td class="mono" style="font-size:12px">${p.file}:${p.line}:${p.col}</td><td><button class="btn" data-jump="${n}" aria-label="Jump to ${p.file} line ${p.line}">${icon('jump')}Jump to</button>${n===0?' <span class="pin" aria-hidden="true">2</span>':''}</td></tr>`).join('')
+    :`<tr><td colspan="4"><div class="empty"><span class="tone ok" style="display:grid;place-items:center;width:40px;height:40px;border-radius:12px">${icon('check')}</span><span>All checks passed. Workflows can run.</span></div></td></tr>`;
+}
+$('#prob-body').addEventListener('click',e=>{const b=e.target.closest('[data-jump]');if(!b)return;const p=problems[+b.dataset.jump];
+  curWf=p.w;selStep=p.step;renderWorkflow();go('workflow',{focus:false});setMode('json',p.line);const li=$('#ln-'+p.line);li.tabIndex=-1;li.focus();announce(`Line ${p.line}: ${p.msg}`)});
+function runValidate(goTo){setValidateBtn('busy');announce('Validating project…');
+  setTimeout(()=>{validate();renderPipeline();renderJSON();const n=problems.length;announce(n?`Validation found ${n} problems.`:'Validation passed. No problems.');
+    toast(n?'err':'ok',n?`${n} problem${n>1?'s':''} found`:'Project is valid',n?'Open Problems to jump to each one':'All 5 checks passed');if(goTo&&n)go('problems')},wait(550))}
+$('#validate-btn').onclick=()=>runValidate(true);$('#revalidate').onclick=()=>runValidate(false);
+
+/* ---------- prefs, palette, shortcuts ---------- */
+const prefs=JSON.parse(localStorage.getItem('ap-prefs2')||'{}');
+if(!prefs.motion)prefs.motion=matchMedia('(prefers-reduced-motion: reduce)').matches?'reduce':'full';
+function applyPrefs(){root.dataset.theme=prefs.theme||'dark';root.dataset.density=prefs.density||'comfortable';root.dataset.notes=prefs.notes||'on';root.dataset.motion=prefs.motion;
+  const light=root.dataset.theme==='light';$('#theme-btn').setAttribute('aria-pressed',light);$('#theme-btn use').setAttribute('href',light?'#i-moon':'#i-sun');
+  $('#density-btn').setAttribute('aria-pressed',root.dataset.density==='compact');$('#notes-btn').setAttribute('aria-pressed',root.dataset.notes==='on');$('#motion-btn').setAttribute('aria-pressed',prefs.motion==='reduce');
+  localStorage.setItem('ap-prefs2',JSON.stringify(prefs));requestAnimationFrame(()=>{moveInd();refreshInks();drawLoops()})}
+const LABEL={theme:{light:'Light theme',dark:'Dark theme'},density:{compact:'Compact density',comfortable:'Comfortable density'},notes:{on:'Design notes shown',off:'Design notes hidden'},motion:{reduce:'Reduced motion on',full:'Full motion on'}};
+const toggle=(k,a,b)=>{prefs[k]=(prefs[k]||a)===a?b:a;applyPrefs();announce(LABEL[k][prefs[k]]+'.')};
+$('#theme-btn').onclick=()=>toggle('theme','dark','light');$('#density-btn').onclick=()=>toggle('density','comfortable','compact');$('#notes-btn').onclick=()=>toggle('notes','on','off');$('#motion-btn').onclick=()=>toggle('motion','full','reduce');
+$('#menu-btn').onclick=()=>{const o=$('#side').classList.toggle('open');$('#menu-btn').setAttribute('aria-expanded',o);if(o){$('#proj-btn').focus();setTimeout(moveInd,wait(300))}};
+$('#proj-btn').onclick=()=>{const m=$('#proj-menu'),o=m.hidden;m.hidden=!o;$('#proj-btn').setAttribute('aria-expanded',o);if(o)$('button',m).focus()};
+$('#open-folder').onclick=()=>{announce('A system folder picker opens here.');toast('info','Folder picker','The system dialog opens here in the desktop app')};
+const CMDS=[
+  ['flow','Open workflow profile','workflows/profile.json',()=>go('workflow',{wf:'profile'})],['flow','Open workflow login','workflows/login.json',()=>go('workflow',{wf:'login'})],
+  ['req','Open request get_profile','requests/get_profile.json',()=>go('request',{req:'get_profile'})],['req','Open request login','requests/login.json',()=>go('request',{req:'login'})],
+  ['req','Open request refresh','requests/refresh.json',()=>go('request',{req:'refresh'})],['play','Run workflow profile','Ctrl ↵',()=>{go('workflow',{wf:'profile',focus:false});runWorkflow()}],
+  ['check','Validate project','',()=>runValidate(true)],['alert','Show problems','',()=>go('problems')],['globe','Edit globals & environments','globals.json',()=>go('globals')],
+  ['clock','Open last run #42','',()=>go('run')],['sun','Toggle light / dark theme','',()=>toggle('theme','dark','light')],['rows','Toggle compact density','',()=>toggle('density','comfortable','compact')],
+  ['motion','Toggle reduce motion','',()=>toggle('motion','full','reduce')],['note','Toggle design notes','',()=>toggle('notes','on','off')],['folder','Open welcome screen','',()=>go('welcome')]];
+const pal=$('#palette'),pin=$('#pal-input'),pl=$('#pal-list');let pAct=0,pList=CMDS;
+function drawPal(){const q=pin.value.toLowerCase();pList=CMDS.filter(c=>(c[1]+c[2]).toLowerCase().includes(q));pAct=Math.min(pAct,Math.max(0,pList.length-1));
+  pl.innerHTML=pList.length?pList.map((c,i)=>`<li role="option" id="pc-${i}" aria-selected="${i===pAct}" data-i="${i}">${icon(c[0])}${esc(c[1])}<small>${esc(c[2])}</small></li>`).join(''):'<li role="presentation" class="muted">No matches</li>';
+  pList.length?pin.setAttribute('aria-activedescendant','pc-'+pAct):pin.removeAttribute('aria-activedescendant')}
+function openPal(){pin.value='';pAct=0;drawPal();pal.showModal();pin.focus()}
+function runPal(i){const c=pList[i];if(!c)return;pal.close();c[3]()}
+$('#palette-btn').onclick=openPal;
+pal.addEventListener('click',e=>{if(e.target===pal)pal.close()});
+pin.addEventListener('input',()=>{pAct=0;drawPal()});
+pin.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!pList.length)return;pAct=(pAct+(e.key==='ArrowDown'?1:-1)+pList.length)%pList.length;drawPal()}else if(e.key==='Enter'){e.preventDefault();runPal(pAct)}});
+pl.addEventListener('click',e=>{const li=e.target.closest('[data-i]');li&&runPal(+li.dataset.i)});
+function save(){const f=$('#crumbs').textContent.split(' / ').slice(1).join('/')||'project';const extra=curView()==='workflow'&&problems.length?`${problems.length} problems remain.`:'';announce(`Saved ${f}. ${extra}`);toast(extra?'warn':'ok',`Saved ${f}`,extra)}
+document.addEventListener('keydown',e=>{
+  const mod=e.ctrlKey||e.metaKey;
+  if(mod&&e.key.toLowerCase()==='k'){e.preventDefault();pal.open?pal.close():openPal()}
+  else if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();save()}
+  else if(mod&&e.key==='Enter'){e.preventDefault();const v=curView();if(v==='request')send();else if(v==='workflow')runWorkflow();else if(v==='run')playRun()}
+  else if(mod&&e.key.toLowerCase()==='o'){e.preventDefault();go('welcome')}
+  else if(e.key==='Escape'){if(!$('#proj-menu').hidden){$('#proj-menu').hidden=true;$('#proj-btn').setAttribute('aria-expanded','false');$('#proj-btn').focus()}if($('#side').classList.contains('open')){$('#side').classList.remove('open');$('#menu-btn').focus()}}
+});
+document.addEventListener('click',e=>{if(!e.target.closest('#proj-menu,#proj-btn')&&!$('#proj-menu').hidden){$('#proj-menu').hidden=true;$('#proj-btn').setAttribute('aria-expanded','false')}});
+$$('[data-save]').forEach(b=>b.onclick=save);
+
+/* ---------- boot ---------- */
+applyPrefs();validate();initTabs($('[data-tabs=req]'));renderRequest();renderWorkflow();renderTimeline();renderDetail();renderScope();renderGlobals();
+go(localStorage.getItem('ap-view')||'workflow',{focus:false});
+if(document.fonts)document.fonts.ready.then(()=>{moveInd();refreshInks();drawLoops()});
+</script>
+</body>
+</html>

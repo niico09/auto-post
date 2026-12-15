@@ -362,3 +362,226 @@ fn imports_apikey_header_default_and_missing_auth_fields_as_empty_strings() {
     assert_eq!(request(&collection.items[4]).auth, None);
 }
 
+#[test]
+fn reports_exact_import_errors() {
+    let cases = vec![
+        (
+            request_document(json!({ "method": "FOO", "url": "https://example.test" })),
+            "item[0].request.method: unsupported method `FOO`",
+        ),
+        (
+            request_document(json!({
+                "method": "POST",
+                "url": "https://example.test",
+                "body": { "mode": "formdata", "formdata": [] }
+            })),
+            "item[0].request.body.mode: unsupported body mode `formdata`",
+        ),
+        (
+            request_document(json!({
+                "method": "GET",
+                "url": "https://example.test",
+                "auth": { "type": "oauth2", "oauth2": [] }
+            })),
+            "item[0].request.auth.type: unsupported auth type `oauth2`",
+        ),
+        (
+            minimal_document(vec![json!({
+                "name": "Request",
+                "request": { "method": "GET", "url": "https://example.test" },
+                "event": [{ "listen": "test", "script": { "src": "https://example.test/script.js" } }]
+            })]),
+            "item[0].event[0].script.src: unsupported script source",
+        ),
+        (
+            json!({ "info": {}, "item": [] }),
+            "info.name: missing field",
+        ),
+        (
+            json!({ "info": { "name": 42 }, "item": [] }),
+            "info.name: expected a string",
+        ),
+        (
+            json!({ "info": { "name": "Test" }, "item": {} }),
+            "item: expected an array",
+        ),
+    ];
+
+    for (document, expected) in cases {
+        let error = import_value(&document).unwrap_err();
+        assert_eq!(error.to_string(), expected);
+    }
+
+    let error = import_collection("{").unwrap_err();
+    assert!(matches!(error, ImportError::Json { .. }));
+    assert_eq!(
+        error.to_string(),
+        "invalid JSON: EOF while parsing an object at line 1 column 1"
+    );
+}
+
+#[test]
+fn rejects_unknown_assertion_fields() {
+    let document = minimal_document(vec![json!({
+        "name": "Request",
+        "request": { "method": "GET", "url": "https://example.test" },
+        "x-auto-post-assertions": [
+            { "type": "status_equals", "value": 200, "unknown": true }
+        ]
+    })]);
+
+    let error = import_value(&document).unwrap_err();
+    assert_eq!(
+        error,
+        ImportError::Invalid {
+            path: "item[0].x-auto-post-assertions[0]".into(),
+            message: "unknown field `unknown`, expected `value`".into(),
+        }
+    );
+}
+
+#[test]
+fn exports_canonical_request_url_header_and_body_shapes() {
+    let collection = import_value(&rich_document()).unwrap();
+    let exported = export_collection(&collection).unwrap();
+
+    assert_eq!(
+        exported["info"]["schema"],
+        "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    );
+    assert_eq!(exported["info"]["name"], "Rich collection");
+    assert_eq!(exported["info"]["description"], "collection description");
+
+    let raw = &exported["item"][0]["item"][0];
+    assert_eq!(raw["description"], "raw request description");
+    assert_eq!(raw["request"]["method"], "POST");
+    assert_eq!(raw["request"]["url"], "https://example.test/raw?from=raw");
+    assert!(raw["request"]["url"].is_string());
+    assert_eq!(raw["request"]["header"][0]["type"], "text");
+    assert!(raw["request"]["header"][0].get("disabled").is_none());
+    assert_eq!(raw["request"]["header"][1]["disabled"], true);
+    assert_eq!(
+        raw["request"]["body"],
+        json!({
+            "mode": "raw",
+            "raw": "{\"ok\":true}",
+            "options": { "raw": { "language": "json" } }
+        })
+    );
+    assert_eq!(raw["x-auto-post-assertions"].as_array().unwrap().len(), 2);
+
+    let nested = &exported["item"][0]["item"][1];
+    let form = &nested["item"][0];
+    assert_eq!(
+        form["request"]["url"],
+        "https://api.example.test/v1/items?q=a b"
+    );
+    assert_eq!(form["request"]["body"]["urlencoded"][0]["type"], "text");
+    assert!(form["request"]["body"]["urlencoded"][0]
+        .get("disabled")
+        .is_none());
+    assert_eq!(form["request"]["body"]["urlencoded"][1]["disabled"], true);
+
+    let plain = &nested["item"][1];
+    assert_eq!(
+        plain["request"]["body"],
+        json!({ "mode": "raw", "raw": "plain text" })
+    );
+    assert!(plain.get("x-auto-post-assertions").is_none());
+    assert!(plain.get("event").is_none());
+}
+
+#[test]
+fn exports_canonical_auth_events_and_collection_variables() {
+    let collection = import_value(&rich_document()).unwrap();
+    let exported = export_collection(&collection).unwrap();
+
+    assert_eq!(
+        exported["variable"],
+        json!([{ "key": "host", "value": "example.test" }])
+    );
+    assert_eq!(
+        exported["auth"],
+        json!({
+            "type": "bearer",
+            "bearer": [{ "key": "token", "value": "collection-token", "type": "string" }]
+        })
+    );
+    assert_eq!(exported["event"][0]["listen"], "prerequest");
+    assert_eq!(exported["event"][0]["script"]["type"], "text/javascript");
+    assert_eq!(
+        exported["event"][0]["script"]["exec"],
+        json!(["collection.pre();"])
+    );
+
+    let outer = &exported["item"][0];
+    assert_eq!(
+        outer["auth"],
+        json!({
+            "type": "basic",
+            "basic": [
+                { "key": "username", "value": "user", "type": "string" },
+                { "key": "password", "value": "pass", "type": "string" }
+            ]
+        })
+    );
+    assert_eq!(outer["event"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        outer["event"][0]["script"]["exec"],
+        json!(["folder.one();", "folder.two();"])
+    );
+
+    let raw = &outer["item"][0];
+    assert_eq!(
+        raw["request"]["auth"],
+        json!({
+            "type": "apikey",
+            "apikey": [
+                { "key": "key", "value": "X-API-Key" },
+                { "key": "value", "value": "secret" },
+                { "key": "in", "value": "query" }
+            ]
+        })
+    );
+    assert_eq!(
+        raw["event"][0]["script"]["exec"],
+        json!(["first();", "second();", "third();"])
+    );
+
+    let nested = &outer["item"][1];
+    assert_eq!(
+        nested["item"][0]["request"]["auth"],
+        json!({ "type": "noauth" })
+    );
+    assert!(nested["item"][1]["request"].get("auth").is_none());
+}
+
+#[test]
+fn exports_non_string_variables_as_compact_json_strings() {
+    let document = json!({
+        "info": { "name": "Variables" },
+        "variable": [
+            { "key": "number", "value": 42 },
+            { "key": "object", "value": { "b": true, "a": null } }
+        ],
+        "item": []
+    });
+    let collection = import_value(&document).unwrap();
+    assert_eq!(collection.variables[0].value, json!(42));
+
+    let exported = export_collection(&collection).unwrap();
+    assert_eq!(exported["variable"][0]["value"], "42");
+    assert_eq!(exported["variable"][1]["value"], "{\"a\":null,\"b\":true}");
+}
+
+#[test]
+fn round_trips_a_rich_imported_collection() {
+    let imported = import_value(&rich_document()).unwrap();
+    let exported = export_collection(&imported).unwrap();
+    let reimported = import_value(&exported).unwrap();
+    assert_eq!(reimported, imported);
+
+    let text = serde_json::to_string(&exported).unwrap();
+    let reparsed = import_collection(&text).unwrap();
+    assert_eq!(reparsed, imported);
+}

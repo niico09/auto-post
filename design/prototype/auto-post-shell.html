@@ -1084,3 +1084,379 @@ function hlLine(l,bad=new Set()){
 }
 const hlBlock=t=>t.split('\n').map(l=>hlLine(l)).join('\n');
 
+/* ---------- request editor ---------- */
+let respShown={'orders-service:create_order':true,'auth-service:get_profile':true},sending=false;
+const msOf=k=>({'auth-service:login':171,'orders-service:create_order':64,'payments-service:create_charge':212,'notifications-service:send_email':89}[k]||73);
+function syncUrl(){const inp=$('#req-url'),m=$('#url-mirror span');m.innerHTML=tpl(inp.value)||'&nbsp;';m.style.transform=`translateX(${-inp.scrollLeft}px)`}
+['input','scroll','keyup','click'].forEach(ev=>$('#req-url').addEventListener(ev,syncUrl));
+function syncMethod(){const s=$('#req-method');s.className='m-'+s.value.toLowerCase()}
+$('#req-method').addEventListener('change',syncMethod);
+function renderRequest(){
+  const r=REQ[curReq],svc=svcOf(curReq),bu=resolveGlobal('base_url',svc);
+  $('#req-av').innerHTML=av(svc,'av-lg');$('#h1-request').textContent=nameOf(curReq);
+  $('#req-path').innerHTML=`${svcTag(svc)}<span>/ requests/${nameOf(curReq)}.json</span><span class="pin" aria-hidden="true">1</span>`;
+  $('#req-method').value=r.method;syncMethod();$('#req-url').value=r.url;syncUrl();
+  $('#c-headers').textContent=r.headers.length;$('#c-inputs').textContent=r.inputs.length;$('#c-outputs').textContent=r.outputs.length;
+  $('#p-headers').innerHTML=`<table><thead><tr><th scope="col">Header</th><th scope="col">Value</th></tr></thead><tbody>${r.headers.map(h=>`<tr><td class="mono">${esc(h[0])}</td><td class="mono">${tpl(h[1])}</td></tr>`).join('')}</tbody></table><div class="panel-body muted" style="font-size:12px;display:flex;gap:6px;align-items:center;border-top:1px solid var(--border)">${icon('lock')} Authorization and Cookie values print as <code>***</code> in run logs.</div>`;
+  $('#p-body').innerHTML=r.body===null?`<div class="empty"><span>${mBadge(r.method)} requests have no body.</span><span>Switch the method to POST, PUT or PATCH to edit a JSON body.</span></div>`:
+    `<div class="panel-body"><label for="body-ta" class="sr-only">JSON body</label><div class="tplfield"><pre class="mirror body-mirror" id="body-mirror" aria-hidden="true"></pre><textarea id="body-ta" class="body-ed" rows="6" spellcheck="false">${esc(r.body)}</textarea></div></div>`;
+  if(r.body!==null){const ta=$('#body-ta'),mi=$('#body-mirror');const s=()=>{mi.innerHTML=hlBlock(ta.value)+'\n';mi.scrollTop=ta.scrollTop;mi.scrollLeft=ta.scrollLeft};ta.addEventListener('input',s);ta.addEventListener('scroll',s);s()}
+  $('#p-inputs').innerHTML=`<div class="panel-body" style="font-size:12px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border)">${icon('info')}<span>Templates can only read <span class="tpl ref-inputs">{{inputs.*}}</span>. <code>base_url</code> defaults to ${svc}'s global: <span class="mono">${esc(bu.v)}</span> <span class="src">(${bu.src==='workspace'?'inherited from workspace':'service override'})</span></span></div><table><thead><tr><th scope="col">Input</th><th scope="col">Required</th><th scope="col">Default</th></tr></thead><tbody>${r.inputs.map(i=>`<tr><td><span class="ref ref-inputs">inputs.${i[0]}</span></td><td>${i[1]?'Required':'Optional'}</td><td>${i[2]?(i[2].startsWith('globals.')?`<span class="ref ref-globals">${i[2]}</span>`:`<span class="mono">${i[2]}</span>`):'<span class="inherit">none</span>'}</td></tr>`).join('')}</tbody></table>`;
+  $('#p-outputs').innerHTML=`<table><thead><tr><th scope="col">Output</th><th scope="col">From</th><th scope="col">Path</th></tr></thead><tbody>${r.outputs.map(o=>`<tr><td class="mono">${o[0]}</td><td><span class="pill">${o[1]}</span></td><td class="mono j-key">${esc(o[2])}</td></tr>`).join('')}</tbody></table><div class="panel-body muted" style="font-size:12px;border-top:1px solid var(--border)">Tip: activate any value in the response to create an extractor.</div>`;
+  renderResponse();
+}
+function jsonTree(v,path){
+  if(v&&typeof v==='object'){const arr=Array.isArray(v);
+    return `<span class="j-p">${arr?'[':'{'}</span><ul>${Object.entries(v).map(([k,x])=>{const p=arr?`${path}[${k}]`:`${path}.${k}`;return `<li>${arr?'':`<span class="j-key">"${esc(k)}"</span><span class="j-p">: </span>`}${jsonTree(x,p)}</li>`}).join('')}</ul><span class="j-p">${arr?']':'}'}</span>`}
+  return `<button class="jv ${typeof v==='number'?'j-num':'j-str'}" data-path="${esc(path)}" aria-pressed="false" aria-label="${esc(path)} equals ${esc(JSON.stringify(v))}. Create extractor">${esc(JSON.stringify(v))}</button>`;
+}
+function renderResponse(){
+  const meta=$('#resp-meta'),body=$('#resp-body'),r=REQ[curReq];
+  if(sending){meta.innerHTML='<span class="pill info"><i class="spin" aria-hidden="true"></i>Sending…</span>';body.innerHTML='<div class="skel" aria-hidden="true"><i style="width:40%"></i><i style="width:78%"></i><i style="width:64%"></i><i style="width:85%"></i><i style="width:52%"></i></div>';return}
+  if(!respShown[curReq]){meta.innerHTML='';body.innerHTML=`<div class="empty">${icon('send')}<span>Not sent yet.</span><span>Press <kbd>Ctrl ↵</kbd> or Send. Inputs are prompted when they have no value.</span></div>`;return}
+  const code=r.method==='POST'&&!curReq.startsWith('auth')?(curReq.includes('send_email')?'202 Accepted':'201 Created'):'200 OK',size=JSON.stringify(r.resp).length+' B';
+  meta.innerHTML=`<span class="pill ok">${icon('check')}${code}</span><span>${msOf(curReq)} ms</span><span>${size}</span>`;
+  body.innerHTML=`<div class="tabs" role="tablist" aria-label="Response parts" data-tabs="resp"><button role="tab" id="t-rbody" aria-controls="p-rbody">Body</button><button role="tab" id="t-rhead" aria-controls="p-rhead">Headers <span class="count">2</span></button></div>
+  <div role="tabpanel" id="p-rbody" aria-labelledby="t-rbody"><div class="extract-bar" id="xbar"><span class="pin" aria-hidden="true">3</span>${icon('bolt')}<span>Select a value to create an extractor.</span></div><div class="tree">${jsonTree(r.resp,'$')}</div></div>
+  <div role="tabpanel" id="p-rhead" aria-labelledby="t-rhead" tabindex="0"><table><tbody><tr><td class="mono">Content-Type</td><td class="mono">application/json</td></tr><tr><td class="mono">X-Request-Id</td><td class="mono">req_${msOf(curReq)}a9</td></tr></tbody></table></div>`;
+  initTabs($('[data-tabs=resp]'));
+}
+$('#resp-body').addEventListener('click',e=>{
+  const b=e.target.closest('.jv');if(!b)return;
+  $$('.jv').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const p=b.dataset.path,name=p.replace(/^\$\.?/,'').replace(/[.[\]]+/g,'_').replace(/^_|_$/g,'')||'value';
+  const x=$('#xbar');x.classList.remove('active');void x.offsetWidth;x.classList.add('active');
+  x.innerHTML=`<span>Extract</span><code class="j-key">${esc(p)}</code><span>from body as</span><label class="sr-only" for="x-name">Output name</label><input id="x-name" class="mono" value="${esc(name)}" style="width:140px"><button class="btn" id="x-add">${icon('plus')}Add extractor</button><button class="btn btn-ghost" id="x-cancel">Cancel</button>`;
+  $('#x-name').focus();
+});
+$('#resp-body').addEventListener('click',e=>{
+  if(e.target.closest('#x-add')){const n=$('#x-name').value.trim(),p=$('.jv[aria-pressed=true]').dataset.path;
+    if(!REQ[curReq].outputs.some(o=>o[0]===n))REQ[curReq].outputs.push([n,'body',p]);
+    renderRequest();announce(`Extractor ${n} added: body ${p}.`);toast('ok','Extractor added',`${n} ← body ${p}`);$('#t-outputs').click()}
+  if(e.target.closest('#x-cancel')){$('#xbar').innerHTML=`${icon('bolt')}<span>Select a value to create an extractor.</span>`;$$('.jv').forEach(x=>x.setAttribute('aria-pressed','false'))}
+});
+$('#urlbar').addEventListener('submit',e=>{e.preventDefault();send()});
+function send(){
+  if(sending)return;sending=true;$('#resp-panel').setAttribute('aria-busy','true');renderResponse();announce(`Sending ${REQ[curReq].method} ${curReq}…`);
+  setTimeout(()=>{sending=false;respShown[curReq]=true;$('#resp-panel').setAttribute('aria-busy','false');renderResponse();
+    const code=$('#resp-meta .pill').textContent;announce(`${curReq}: ${code} in ${msOf(curReq)} ms.`);toast('ok',`${code} · ${msOf(curReq)} ms`,curReq)},wait(700));
+}
+
+/* ---------- workflow builder ---------- */
+const pillRef=(v,bad)=>`<span class="ref ref-${scopeOf(v)}${bad?' ref-bad':''}">${esc(v)}</span>`;
+function chips(s,i,ctx){
+  const valid=new Set(scopeOptions(curWf,i).map(o=>o[1]));
+  const c=Object.entries(s.with).map(([k,v])=>valid.has(v)?`<span class="chip">${pillRef(v)}<i>→</i>${esc(k)}</span>`:`<span class="chip bad">${icon('x')}${pillRef(v,true)}<i>→</i>${esc(k)}<span class="sr-only"> (unknown reference)</span></span>`);
+  targetInputs(s,ctx).filter(k=>!s.with[k]).forEach(k=>c.push(`<span class="chip bad">${icon('x')}unbound<i>→</i>${esc(k)}</span>`));
+  return c.join('');
+}
+function renderPipeline(){
+  const wf=WF[curWf],ctx=svcOf(curWf);
+  const io=`<div class="io"><span class="chip"><i>inputs</i>${Object.keys(wf.inputs).map(k=>pillRef('inputs.'+k)).join(' ')||'none'}</span><span class="chip"><i>locals</i>${Object.keys(wf.locals).join(', ')||'none'}</span><span class="chip"><i>runs in</i>${svcTag(ctx)}</span></div>`;
+  let prevSvc=ctx;
+  const items=wf.steps.map((s,i)=>{
+    const probs=problems.filter(p=>p.wk===curWf&&p.step===s.id),t=target(s,ctx);
+    const meth=t.kind==='request'&&t.ok?REQ[t.key].method:t.kind==='request'?'POST':'FLOW';
+    const hcls=t.kind==='request'?'m-'+meth.toLowerCase():'m-flow',tsh=S(t.svc)?S(t.svc).hue:22;
+    const kind=`${t.kind==='request'?mBadge(meth):mBadge('FLOW')}<span>${t.kind==='request'?'request':'nested workflow'}</span>${t.cross?`<span class="sref${t.ok?'':' bad'}" style="--sh:${tsh}">${av(t.svc,'av-xs')}${esc(t.key)}</span>`:`<code>${esc(t.name)}</code>`}`;
+    const nested=t.kind==='workflow'&&t.ok?`<div class="row" style="padding-left:2px"><span class="row-label">contains</span>${WF[t.key].steps.map(c=>{const ct=target(c,t.svc);return `<span class="chip"><code>${c.id}</code>${ct.ok?mBadge(REQ[ct.key].method):''}${esc(ct.name)}${c.set_global?`<span class="flag tone ref-globals">${icon('up')}set_global ${Object.keys(c.set_global).join(', ')}</span>`:''}</span>`}).join('')}</div>`:'';
+    const rec=s.on_status?Object.entries(s.on_status)[0]:null;
+    const crossLabel=i>0&&t.svc!==prevSvc?`<span class="cross">${icon('cross')}crosses into ${t.svc}</span>`:'';const conn=i>0?`<li class="connector" aria-hidden="true">${crossLabel}</li>`:'';prevSvc=t.svc;
+    return `${conn}<li class="step-wrap">
+      <article class="step${s.id===selStep?' is-selected':''}${probs.length?' has-error':''}${t.cross?' is-cross':''}" style="--sh:${tsh}" data-step="${s.id}" aria-labelledby="sid-${s.id}" data-od-id="step-card-${s.id}">
+        <div class="step-head"><span class="step-ico tone ${hcls}" aria-hidden="true">${icon(t.kind==='request'?'req':'flow')}</span>
+          <div style="display:grid"><span class="step-n">STEP ${i+1}${t.cross?' · CROSS-SERVICE':''}</span>
+          <button class="step-id" id="sid-${s.id}" aria-pressed="${s.id===selStep}" aria-label="Step ${i+1}: ${s.id}, calls ${t.key}${probs.length?`, ${probs.length} problems`:''}">${s.id}</button></div>
+          <span class="kind">${kind}</span>
+          ${probs.length?`<span class="pill err" style="margin-left:auto">${icon('x')}${probs.length} problem${probs.length>1?'s':''}</span>`:''}
+          ${s.id==='charge'?'<span class="pin" aria-hidden="true" style="margin-left:auto">1</span>':''}</div>
+        <div class="row"><span class="row-label">with</span>${chips(s,i,ctx)||'<span class="muted" style="font-size:12px">—</span>'}</div>
+        ${s.extract?`<div class="row"><span class="row-label">extract</span>${Object.entries(s.extract).map(([k,v])=>`<span class="chip">${v}<i>→</i>${pillRef(`steps.${s.id}.${k}`)}</span>`).join('')}</div>`:''}
+        ${s.set_global?`<div class="row"><span class="row-label">set_global</span>${Object.entries(s.set_global).map(([k,v])=>`<span class="flag tone ref-globals">${icon('up')}globals.${k} ← ${v}</span>`).join('')}</div>`:''}
+        ${rec?`<div class="row"><span class="row-label">on_status</span><span class="chip"><span class="pill warn">${icon('alert')}${rec[0]}</span><i>→</i>run ${sref(rec[1].run)}<i>→</i>${rec[1].then} ×${rec[1].max}</span></div>`:''}
+        ${nested}
+      </article>
+      <div class="loop-col">${rec?`<svg class="loop-svg" aria-hidden="true"><defs><marker id="lp-arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z"/></marker></defs><path class="lp" marker-end="url(#lp-arr)"/></svg><div class="loop-label"><span class="pin" aria-hidden="true" style="position:absolute;right:-8px;top:-8px">3</span><b style="color:oklch(var(--ink-l) var(--ink-c) 80)">${icon('alert')}on ${rec[0]}</b><span>${icon('jump')}run ${av(svcOf(rec[1].run),'av-xs')}${nameOf(rec[1].run)||rec[1].run}</span><span>${icon('loop')}retry ×${rec[1].max}</span></div>`:''}</div>
+    </li>`;
+  }).join('');
+  const outs=`<li class="connector" aria-hidden="true"></li><li class="step-wrap"><div class="step" style="cursor:default;background:var(--bg-2)"><div class="step-head"><span class="step-ico tone ok" aria-hidden="true">${icon('check')}</span><h3>Outputs</h3><span class="muted" style="font-size:12px">printed as JSON after the run</span></div><div class="row">${Object.entries(wf.outputs).map(([k,v])=>`<span class="chip">${pillRef(v)}<i>→</i>${k}</span>`).join('')}</div></div></li>`;
+  $('#pipeline').innerHTML=`${io}<h2 class="sr-only">Steps</h2><ol class="steps">${items}${outs}</ol><button class="btn add-step">${icon('plus')}Add step</button>`;
+  requestAnimationFrame(drawLoops);
+}
+function drawLoops(){$$('#pipeline .loop-svg').forEach(svg=>{const card=svg.parentElement.previousElementSibling,h=card.offsetHeight;if(!h)return;const y1=h-24,y0=24;
+  svg.setAttribute('viewBox',`0 0 64 ${h}`);svg.style.height=h+'px';$('.lp',svg).setAttribute('d',`M0 ${y1} C 60 ${y1}, 60 ${y0}, 6 ${y0}`)})}
+window.addEventListener('resize',()=>{drawLoops();moveInd();refreshInks()});
+$('#pipeline').addEventListener('click',e=>{const st=e.target.closest('.step[data-step]');if(!st)return;selectStep(st.dataset.step,!!e.target.closest('.step-id'))});
+function selectStep(id,focus){selStep=id;$$('#pipeline .step[data-step]').forEach(x=>{const on=x.dataset.step===selStep;x.classList.toggle('is-selected',on);$('.step-id',x).setAttribute('aria-pressed',on)});renderInspector();if(focus)$(`#sid-${selStep}`)?.focus()}
+function comboHTML(id,label,sub,value,ph){return `<div class="bind"><label for="${id}">${label}<span>${sub}</span></label>
+  <div class="combo" data-id="${id}"><input id="${id}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lb-${id}" aria-describedby="e-${id}" value="${esc(value)}" placeholder="${ph}" autocomplete="off" spellcheck="false">
+  <ul role="listbox" id="lb-${id}" aria-label="Options for ${label}" hidden></ul></div><div id="e-${id}" class="field-err"></div></div>`}
+function bindCombo(id,opts,check,commit){
+  const inp=$('#'+id),lb=$('#lb-'+id);let act=-1,list=[];
+  const err=()=>{const m=check(inp.value.trim());$('#e-'+id).innerHTML=m?`${icon('x')}${m}`:'';inp.setAttribute('aria-invalid',!!m)};
+  const draw=()=>{const q=inp.value.trim().toLowerCase();list=opts.filter(o=>o[1].toLowerCase().includes(q));if(!list.length)list=opts;
+    let g='',h='';list.forEach((o,n)=>{if(o[0]!==g){g=o[0];h+=`<li class="lb-grp" role="presentation">${S(g)?av(g,'av-xs'):''}${g}</li>`}h+=`<li role="option" id="op-${id}-${n}" aria-selected="${n===act}" data-v="${esc(o[1])}">${o[2]}</li>`});lb.innerHTML=h};
+  const open=on=>{lb.hidden=!on;inp.setAttribute('aria-expanded',on);if(on)draw();else inp.removeAttribute('aria-activedescendant')};
+  const pick=v=>{inp.value=v;open(false);commit(v);err()};
+  inp.addEventListener('input',()=>{act=-1;open(true)});inp.addEventListener('focus',()=>open(true));
+  inp.addEventListener('blur',()=>setTimeout(()=>open(false),120));inp.addEventListener('change',()=>{commit(inp.value.trim());err()});
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(lb.hidden)open(true);act=(act+(e.key==='ArrowDown'?1:-1)+list.length)%list.length;draw();inp.setAttribute('aria-activedescendant',`op-${id}-${act}`)}
+    else if(e.key==='Enter'&&!lb.hidden&&act>=0){e.preventDefault();pick(list[act][1])}
+    else if(e.key==='Escape'&&!lb.hidden){e.stopPropagation();open(false)}});
+  lb.addEventListener('mousedown',e=>{const o=e.target.closest('[role=option]');if(o){e.preventDefault();pick(o.dataset.v)}});
+  err();
+}
+function afterEdit(msg){const before=problems.length;validate();renderPipeline();renderJSON();
+  announce(`${msg} ${problems.length?problems.length+' problems remain.':'No problems.'}`);
+  if(!problems.length&&before){toast('ok','All problems fixed','checkout is valid and ready to run');$('#gate').hidden=true}}
+function renderInspector(){
+  const wf=WF[curWf],ctx=svcOf(curWf),i=wf.steps.findIndex(s=>s.id===selStep),s=wf.steps[i],t=target(s,ctx);
+  const rec=s.on_status?Object.entries(s.on_status)[0]:null,pool=t.kind==='request'?REQ:WF;
+  const tOpts=Object.keys(pool).filter(k=>k!==curWf).map(k=>[svcOf(k),shortRef(k,ctx),`${t.kind==='request'?mBadge(REQ[k].method):mBadge('FLOW')}${esc(shortRef(k,ctx))}`]);
+  const ins=targetInputs(s,ctx,true),req=targetInputs(s,ctx);
+  $('#inspector').innerHTML=`<section style="flex-direction:row;align-items:center;gap:10px">${av(t.svc,'av-lg')}<div><h2 id="h-insp">Step <span class="mono">${s.id}</span></h2><span class="muted" style="font-size:12px">${t.cross?`cross-service · ${t.svc}`:`in ${ctx}`}</span></div></section>
+  <section aria-labelledby="h-target"><div style="display:flex;gap:6px;align-items:center"><h3 id="h-target">Calls</h3><span class="pin" aria-hidden="true">2</span></div>
+    ${comboHTML('tgt',t.kind,'any service',s.request||s.workflow,'Pick a '+t.kind+'…')}<p class="muted" style="margin:0;font-size:12px">Other services are written as <code>service:name</code>.</p></section>
+  <section aria-labelledby="h-with"><h3 id="h-with">with — input bindings</h3>
+    ${t.ok?`<p class="muted" style="margin:0;font-size:12px;line-height:1.9">${SCOPES.map(x=>`<span class="ref ref-${x}">${x}.</span>`).join(' ')} — <kbd>↑</kbd><kbd>↓</kbd> move, <kbd>↵</kbd> pick.</p>${ins.map(k=>comboHTML('b-'+k,k,req.includes(k)?'required':k==='base_url'?`default: ${t.svc} globals`:'optional',s.with[k]||'','Bind a value…')).join('')}`:'<span class="muted">Fix the target to see its inputs.</span>'}</section>
+  <section aria-labelledby="h-rec"><h3 id="h-rec">on_status — recovery</h3>${rec?`<div class="rule">
+    <label for="r-code">Status</label><select id="r-code"><option>${rec[0]}</option><option>403</option><option>429</option><option>5xx</option></select>
+    <label for="r-run">Run</label><select id="r-run" class="mono"><option>${rec[1].run}</option><option>payments-service:pay</option></select>
+    <label for="r-then">Then</label><select id="r-then"><option>retry</option><option>fail</option><option>continue</option></select>
+    <label for="r-max">Max retries</label><input id="r-max" type="number" min="0" max="5" value="${rec[1].max}" style="width:76px"></div>`:`<span class="muted">No recovery rule.</span><button class="btn" style="align-self:flex-start">${icon('plus')}Add rule</button>`}</section>
+  <section aria-labelledby="h-sg"><h3 id="h-sg">set_global</h3>${s.set_global?Object.entries(s.set_global).map(([k,v])=>`<span class="flag tone ref-globals" style="align-self:flex-start">${icon('up')}globals.${k} ← ${v}</span>`).join(''):'<span class="muted">Does not write globals.</span>'}</section>`;
+  bindCombo('tgt',tOpts,v=>{if(!v)return 'Pick a target';const r=resolveRef(v,ctx);if(!S(r.svc))return `No service "${r.svc}" in this workspace`;return pool[r.key]?'':`Unknown ${t.kind} in ${r.svc}`},
+    v=>{if((s.request||s.workflow)===v)return;s[t.kind]=v;afterEdit(`${s.id} now calls ${v}.`);renderInspector();$('#tgt').focus()});
+  if(t.ok){const opts=scopeOptions(curWf,i).map(o=>[o[0],o[1],pillRef(o[1])]);
+    ins.forEach(k=>bindCombo('b-'+k,opts,v=>!v?(req.includes(k)?'Missing binding — required input':''):opts.some(o=>o[1]===v)?'':'Unknown reference',
+      v=>{if((s.with[k]||'')===v)return;v?s.with[k]=v:delete s.with[k];afterEdit(`${k} bound to ${v||'nothing'}.`)}))}
+}
+function renderJSON(hlLn){const bad=badRefs();
+  $('#wf-json').innerHTML=jsonLines(curWf).map((l,n)=>`<li id="ln-${n+1}"${n+1===hlLn?' class="hl" aria-current="true"':''}>${hlLine(l,bad)}</li>`).join('');
+}
+function setMode(m,hl){$$('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));placeSeg();
+  $('#pipeline').hidden=m!=='visual';$('#wf-json').hidden=m!=='json';renderJSON(hl);if(m==='visual')requestAnimationFrame(drawLoops)}
+$$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+function renderWorkflow(){const svc=svcOf(curWf);$('#wf-av').innerHTML=av(svc,'av-lg');$('#h1-workflow').textContent=nameOf(curWf);
+  $('#wf-path').innerHTML=`${svcTag(svc)}<span>/ workflows/${nameOf(curWf)}.json</span>`;$('#gate').hidden=true;setMode('visual');renderPipeline();renderInspector()}
+function runWorkflow(){
+  const n=problems.filter(p=>p.wk===curWf).length;
+  if(n){const g=$('#gate');g.hidden=false;g.innerHTML=`<span class="gate-ico tone err">${icon('x')}</span><span><b>Run blocked.</b> ${nameOf(curWf)} has ${n} validation problem${n>1?'s':''}, including cross-service references. Fix them before running.</span><button class="btn" data-open="problems" style="margin-left:auto">View problems${icon('jump')}</button><span class="pin" aria-hidden="true">4</span>`;
+    toast('err','Run blocked',`${n} validation problem${n>1?'s':''} in ${nameOf(curWf)}`);announce(`Run blocked: ${n} validation problems.`);return}
+  if(curWf!=='orders-service:checkout'){toast('info','Showing run #57','This prototype replays the checkout run');}
+  openTab('run');playRun();
+}
+$('#run-wf').onclick=runWorkflow;
+
+/* ---------- run view ---------- */
+const RUN=[
+  {svc:'auth-service',title:'auth',sub:'auth-service:login › authenticate',method:'POST',url:'https://auth.dev.acme.internal/auth/login',status:200,text:'OK',ms:171,note:'set_global token → rev 1',
+    reqH:[['Content-Type','application/json']],reqB:'{\n  "username": "demo",\n  "password": "***"\n}',resH:[['Content-Type','application/json'],['Set-Cookie','***']],resB:'{ "token": "***" }'},
+  {svc:'orders-service',title:'order',sub:'create_order · attempt 1',method:'POST',url:'https://api.dev.acme.internal/orders',status:401,text:'Unauthorized',ms:38,note:'on_status 401 → run auth-service:login',
+    reqH:[['Authorization','***'],['Content-Type','application/json']],reqB:'{\n  "sku": "SKU-1042",\n  "qty": 1\n}',resH:[['WWW-Authenticate','Bearer error="invalid_token"']],resB:'{ "error": "token_expired" }'},
+  {svc:'auth-service',title:'recovery: login',sub:'auth-service:login › authenticate',recovery:true,method:'POST',url:'https://auth.dev.acme.internal/auth/login',status:200,text:'OK',ms:158,note:'set_global token → rev 2',
+    reqH:[['Content-Type','application/json']],reqB:'{\n  "username": "demo",\n  "password": "***"\n}',resH:[['Content-Type','application/json']],resB:'{ "token": "***" }'},
+  {svc:'orders-service',title:'order',sub:'create_order · retry 1 of 1',recovery:true,method:'POST',url:'https://api.dev.acme.internal/orders',status:201,text:'Created',ms:64,note:'extract order_id, total',
+    reqH:[['Authorization','***'],['Content-Type','application/json']],reqB:'{\n  "sku": "SKU-1042",\n  "qty": 1\n}',resH:[['Content-Type','application/json']],resB:'{\n  "id": "ord_8F2K",\n  "status": "pending",\n  "total": 49.9\n}'},
+  {svc:'payments-service',title:'charge',sub:'payments-service:create_charge',method:'POST',url:'https://pay.dev.acme.internal/charges',status:201,text:'Created',ms:212,note:'extract charge_id',
+    reqH:[['Authorization','***'],['Content-Type','application/json']],reqB:'{\n  "order_id": "ord_8F2K",\n  "amount": 49.9\n}',resH:[['Content-Type','application/json']],resB:'{\n  "id": "ch_31QX",\n  "status": "succeeded"\n}'},
+  {svc:'notifications-service',title:'notify',sub:'notifications-service:send_email',method:'POST',url:'https://api.dev.acme.internal/emails',status:202,text:'Accepted',ms:89,note:'extract message_id',
+    reqH:[['Authorization','***'],['Content-Type','application/json']],reqB:'{\n  "to": "demo@acme.dev",\n  "template": "order_confirmed",\n  "order_id": "ord_8F2K"\n}',resH:[['Content-Type','application/json']],resB:'{\n  "id": "msg_7781",\n  "status": "queued"\n}'}
+];
+const MAXMS=Math.max(...RUN.map(r=>r.ms)),tokRev=[1,1,2,2,2,2];
+let runSel=1,runDone=6,running=-1,playing=null,seen=new Set([0,1,2,3,4,5]);
+function renderLanes(){const c={};RUN.slice(0,runDone).forEach(r=>c[r.svc]=(c[r.svc]||0)+1);
+  $('#lanes').innerHTML=`<span>Lanes:</span>`+SVCS.map(s=>`<span class="chip" style="opacity:${c[s.id]?1:.5}">${svcTag(s.id)}<i>×${c[s.id]||0}</i></span>`).join('')}
+function renderTimeline(){
+  let prev=null;
+  $('#timeline').innerHTML=RUN.map((r,i)=>{
+    if(r.recovery&&runDone<2)return '';
+    const done=i<runDone,ok=r.status<400,st=done?(ok?'st-ok':'st-err'):i===running?'st-run':'st-pending';
+    const enter=!seen.has(i)?' enter':'';seen.add(i);
+    const boundary=prev&&prev!==r.svc?`<span class="boundary">${icon('cross')}crosses into ${r.svc}</span>`:'';prev=r.svc;
+    const dot=done?icon(ok?'check':'x'):i===running?'<i class="spin"></i>':'';
+    const pill=done?`<span class="pill ${ok?'ok':'err'}">${icon(ok?'check':'x')}${r.status} ${r.text}</span>`:i===running?'<span class="pill info"><i class="spin" aria-hidden="true"></i>Running</span>':'<span class="pill">Pending</span>';
+    return `<li class="tl ${st}${r.recovery?' recovery':''}${enter}" style="--sh:${S(r.svc).hue}"><span class="dot" aria-hidden="true">${dot}</span>
+    <button aria-current="${i===runSel}" data-i="${i}" data-od-id="timeline-${i}">${boundary}<span class="tl-line">${av(r.svc,'av-xs')}<b class="mono">${r.title}</b>${mBadge(r.method)}${pill}</span>
+    <small>${r.svc} · ${r.sub}</small>${done?`<span class="tbar ${ok?'ok':'err'}"><span><i style="--v:${r.ms};--max:${MAXMS}"></i></span>${r.ms} ms</span><small>${icon(r.note.startsWith('on_status')?'loop':r.note.startsWith('set')?'up':'jump')}${r.note}</small>`:''}</button></li>`}).join('');
+  renderLanes();
+}
+$('#timeline').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;runSel=+b.dataset.i;if(runSel<runDone)$('#scrub').value=runSel+1;renderTimeline();renderDetail();renderScope();$(`#timeline [data-i="${runSel}"]`).focus()});
+const kv=rows=>`<dl class="kv">${rows.map(r=>`<dt>${esc(r[0])}</dt><dd>${r[1]==='***'?`<span class="masked">${icon('lock')}*** <span class="muted">(masked)</span></span>`:esc(r[1])}</dd>`).join('')}</dl>`;
+function renderDetail(){
+  const r=RUN[runSel],ok=r.status<400;
+  if(runSel>=runDone){$('#detail').innerHTML=`<div class="skel" aria-hidden="true"><i style="width:35%"></i><i style="width:70%"></i><i style="width:90%"></i><i style="width:60%"></i></div><p class="muted" style="margin:0 16px 12px">Waiting for <code>${r.title}</code>…</p>`;return}
+  $('#detail').innerHTML=`<div class="detail-grid"><div class="tl-line">${av(r.svc)}<h3 class="mono" style="font-size:15px">${r.title}</h3><span class="pill ${ok?'ok':'err'}">${icon(ok?'check':'x')}${r.status} ${r.text}</span><span class="muted">${r.ms} ms</span><span style="margin-left:auto">${svcTag(r.svc)}</span></div>
+  <div class="req-line">${mBadge(r.method)}<code>${r.url}</code></div>
+  <div class="two"><div style="display:grid;gap:8px;align-content:start;min-width:0"><h3>Request headers</h3>${kv(r.reqH)}<h3>Request body</h3>${r.reqB?`<pre class="body">${hlBlock(r.reqB)}</pre>`:'<span class="muted">No body</span>'}</div>
+  <div style="display:grid;gap:8px;align-content:start;min-width:0"><h3>Response headers</h3>${kv(r.resH)}<h3>Response body</h3><pre class="body">${hlBlock(r.resB)}</pre></div></div>
+  ${r.status===401?`<div class="gate warn"><span class="gate-ico tone warn">${icon('loop')}</span><span><b>Recovery triggered across services.</b> on_status 401 on <code>order</code> (orders-service) → ran <code>auth-service:login</code>, then retried <code>order</code> (1 of max 1).</span></div>`:''}</div>`;
+}
+function renderScope(){
+  const v=Math.max(0,Math.min(+$('#scrub').value-1,runDone-1)),changed=runDone>0&&v>0&&tokRev[v]!==tokRev[v-1],svc=RUN[v].svc;
+  $('#scrub').setAttribute('aria-valuetext',`After step ${v+1} of 6: ${RUN[v].title} in ${svc}`);
+  $('#scrub-label').textContent=runDone?`After ${v+1}/6 — ${RUN[v].title} (${svc})`:'Run starting…';
+  const lock=`<span class="masked">${icon('lock')}***</span>`,g=k=>{const r=resolveGlobal(k,svc);return `<span class="src">${r.src==='workspace'?'workspace':'override'}</span>`};
+  const steps=[];if(runDone>0)steps.push(['steps.auth.token',lock]);if(runDone>3&&v>=3)steps.push(['steps.order.order_id','"ord_8F2K"'],['steps.order.total','49.9']);if(runDone>4&&v>=4)steps.push(['steps.charge.charge_id','"ch_31QX"']);if(runDone>5&&v>=5)steps.push(['steps.notify.message_id','"msg_7781"']);
+  $('#scope').innerHTML=`<p style="margin:0 0 10px;font-size:12px" class="muted">Resolved for ${svcTag(svc)}</p><h3><span class="ref ref-globals">globals</span></h3><dl class="kv" style="margin:8px 0 14px"><dt>base_url</dt><dd>"${resolveGlobal('base_url',svc).v}"${g('base_url')}</dd><dt>username</dt><dd>"demo"${g('username')}</dd><dt>password</dt><dd>${lock}${g('password')}</dd><dt>token</dt><dd>${runDone?`${lock} rev ${tokRev[v]}${changed?'<span class="diff tone warn">changed</span>':''}`:'<span class="muted">not set yet</span>'}</dd><dt>timeout_ms</dt><dd>${resolveGlobal('timeout_ms',svc).v}${g('timeout_ms')}</dd></dl>
+  <h3><span class="ref ref-inputs">inputs</span></h3><dl class="kv" style="margin:8px 0 14px"><dt>sku</dt><dd>"SKU-1042"</dd><dt>qty</dt><dd>1</dd><dt>email</dt><dd>"demo@acme.dev"</dd></dl>
+  <h3><span class="ref ref-steps">steps</span></h3><dl class="kv" style="margin-top:8px">${steps.map(s=>`<dt>${s[0]}</dt><dd>${s[1]}</dd>`).join('')||'<dt>—</dt><dd class="muted">no steps finished yet</dd>'}</dl>`;
+}
+$('#scrub').addEventListener('input',()=>{runSel=Math.max(0,Math.min(+$('#scrub').value-1,runDone-1));renderTimeline();renderDetail();renderScope()});
+const OUT=JSON.stringify({order_id:'ord_8F2K',charge_id:'ch_31QX',message_id:'msg_7781'},null,2);
+$('#outputs').innerHTML=hlBlock(OUT);
+$('#copy-out').onclick=()=>{const b=$('#copy-out');navigator.clipboard?.writeText(OUT).catch(()=>{});
+  b.innerHTML=`<svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 150)"><use href="#i-check"/></svg><span style="animation:morph var(--t2) var(--ease)">Copied</span>`;announce('Outputs copied as JSON.');
+  setTimeout(()=>b.innerHTML=`${icon('copy')}<span>Copy JSON</span>`,1600)};
+function stats(){const d=RUN.slice(0,runDone);return{sent:d.length,ok:d.filter(r=>r.status<400).length,err:d.filter(r=>r.status>=400).length,rec:d.some(r=>r.recovery)?1:0,svcs:new Set(d.map(r=>r.svc)).size,ms:d.reduce((a,r)=>a+r.ms,0)}}
+function tick(){const s=stats();$$('[data-stat]').forEach(el=>{const to=s[el.dataset.stat],from=+el.textContent||0;if(to===from)return;
+  if(reduced()){el.textContent=to;return}const t0=performance.now(),d=320;const f=t=>{const p=Math.min(1,(t-t0)/d),e=1-Math.pow(1-p,3);el.textContent=Math.round(from+(to-from)*e);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})}
+function setRunPill(state){const p=$('#run-pill');if(state==='run'){p.className='pill info';p.innerHTML='<i class="spin" aria-hidden="true"></i>Running…'}else{p.className='pill ok';p.innerHTML=`${icon('check')}Passed · recovered 1×`}}
+function playRun(){
+  clearTimeout(playing);runDone=0;runSel=0;running=0;seen=new Set([0,1,4,5]);$('#scrub').value=1;
+  setRunPill('run');$('#live-dot').classList.add('busy');renderTimeline();renderDetail();renderScope();tick();
+  announce('Run started: checkout, 6 requests across 4 services.');
+  const advance=()=>{
+    const r=RUN[running];runDone++;runSel=runDone-1;$('#scrub').value=runDone;
+    announce(`Step ${runDone} of 6, ${r.title} in ${r.svc}: ${r.status} ${r.text}.${r.status===401?' Recovering: running auth-service login, then retry.':''}`);
+    if(r.status===401)toast('warn','401 on order — recovering','Running auth-service:login, then retry ×1');
+    running=runDone<RUN.length?runDone:-1;renderTimeline();renderDetail();renderScope();tick();
+    if(running>=0)playing=setTimeout(advance,wait(Math.max(420,RUN[running].ms*3)));
+    else{setRunPill('done');$('#live-dot').classList.remove('busy');setTimeout(()=>{announce('Run passed in 732 ms across 4 services. Recovered once.');toast('ok','Run #57 passed','732 ms · 4 services · recovered 1×')},wait(300))}
+  };
+  playing=setTimeout(advance,wait(Math.max(420,RUN[0].ms*3)));
+}
+$('#rerun').onclick=playRun;
+
+/* ---------- service map ---------- */
+const POS={'orders-service':[200,250],'auth-service':[690,80],'payments-service':[700,260],'notifications-service':[640,420]};
+function edges(){const E={};
+  Object.keys(WF).forEach(wk=>{const ctx=svcOf(wk);WF[wk].steps.forEach(s=>{
+    const add=(ref,kind)=>{const r=resolveRef(ref,ctx);if(!r.cross)return;const k=ctx+'>'+r.svc;(E[k]=E[k]||{from:ctx,to:r.svc,calls:[]}).calls.push({wk,step:s.id,ref,kind,ok:kind==='recovery'?!!WF[r.key]:target(s,ctx).ok})};
+    add(s.request||s.workflow,'call');Object.values(s.on_status||{}).forEach(o=>add(o.run,'recovery'))})});
+  return Object.values(E).map(e=>({...e,bad:e.calls.some(c=>!c.ok),rec:e.calls.some(c=>c.kind==='recovery')}));
+}
+function renderMap(){
+  const E=edges(),W=900,H=480,hw=99;
+  const paths=E.map((e,i)=>{const [x1,y1]=POS[e.from],[x2,y2]=POS[e.to],sx=x1+hw,ex=x2-hw-6,mx=(sx+ex)/2;return {...e,i,d:`M${sx} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${ex} ${y2}`,lx:(sx+ex)/2,ly:(y1+y2)/2}});
+  $('#map').innerHTML=`<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><defs>${['m','r','b'].map(k=>`<marker id="ma-${k}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" style="fill:${k==='m'?'var(--muted)':k==='r'?'oklch(var(--solid-l) .15 80)':'oklch(var(--solid-l) .18 22)'}"/></marker>`).join('')}</defs>
+    ${paths.map(p=>`<path class="e${p.bad?' bad':p.rec?' rec':''}${focusSvc&&(p.from===focusSvc||p.to===focusSvc)?' hot':''}" d="${p.d}" marker-end="url(#ma-${p.bad?'b':p.rec?'r':'m'})"/>`).join('')}</svg>`+
+    SVCS.map(s=>{const [x,y]=POS[s.id],n=probsIn(s.id).length,r=filesOf(s.id,'request').length,w=filesOf(s.id,'workflow').length;
+      return `<button class="node" style="left:${x/W*100}%;top:${y/H*100}%;--sh:${s.hue}" data-node="${s.id}" aria-pressed="${focusSvc===s.id}" aria-label="${s.id}: ${r} requests, ${w} workflows${n?`, ${n} problems`:''}. Focus service" data-od-id="map-node-${s.id}">
+      <span class="node-top">${av(s.id)}<b>${s.id}</b></span><small><span>${r} req</span><span>${w} flow</span>${n?`<span class="pill err">${icon('x')}${n}</span>`:`<span class="pill ok">${icon('check')}ok</span>`}</small></button>`}).join('')+
+    paths.map(p=>{const c=p.calls[0],more=p.calls.length>1?` +${p.calls.length-1}`:'';
+      return `<button class="elabel${p.bad?' bad':p.rec?' rec':''}" style="left:${p.lx/W*100}%;top:${p.ly/H*100}%" data-edge="${p.i}" aria-label="${p.from} calls ${p.to}: ${p.calls.map(c=>`${nameOf(c.wk)} step ${c.step} ${c.kind==='recovery'?'recovery ':''}${c.ref}`).join('; ')}${p.bad?'. Broken reference':''}${p.rec?'. Recovered in last run':''}. Open calling step">${icon(p.bad?'x':p.rec?'loop':'cross')}${nameOf(c.wk)}.${c.step}${more}</button>`}).join('');
+  $('#map')._edges=paths;
+  $('#conn-body').innerHTML=paths.flatMap(p=>p.calls.map(c=>`<tr><td>${svcTag(p.from)}</td><td>${svcTag(p.to)}</td><td class="mono" style="font-size:12px">${nameOf(c.wk)} › ${c.step} → ${esc(c.ref)}${c.kind==='recovery'?' <span class="xs">on_status 401</span>':''}</td>
+    <td>${!c.ok?`<span class="pill err">${icon('x')}Broken reference</span>`:c.kind==='recovery'?`<span class="pill warn">${icon('loop')}Recovered in #57</span>`:`<span class="pill ok">${icon('check')}OK in #57</span>`}</td><td><button class="btn" data-goto="${c.wk}|${c.step}">${icon('jump')}Open step</button></td></tr>`)).join('');
+  renderMapSide();
+}
+function renderMapSide(){const id=focusSvc||'orders-service',E=edges(),out=E.filter(e=>e.from===id),inn=E.filter(e=>e.to===id);
+  $('#map-side').innerHTML=`<div class="panel-head">${av(id)}<h2 id="h-map-side" class="mono">${id}</h2></div><div class="panel-body" style="display:grid;gap:12px;font-size:12.5px">
+  <div><h3>Calls</h3>${out.length?out.map(e=>`<p style="margin:6px 0 0">${icon('cross')} ${svcTag(e.to)} <span class="muted">· ${e.calls.length} call${e.calls.length>1?'s':''}</span></p>`).join(''):'<p class="muted" style="margin:6px 0 0">No outgoing calls.</p>'}</div>
+  <div><h3>Called by</h3>${inn.length?inn.map(e=>`<p style="margin:6px 0 0">${svcTag(e.from)} <span class="muted">· ${e.calls.map(c=>nameOf(c.wk)+'.'+c.step).join(', ')}</span></p>`).join(''):'<p class="muted" style="margin:6px 0 0">Not called by other services.</p>'}</div>
+  <div><h3>Files</h3><ul style="list-style:none;margin:6px 0 0;padding:0">${[...filesOf(id,'request').map(k=>[k,'request']),...filesOf(id,'workflow').map(k=>[k,'workflow'])].map(([k,kind])=>`<li><button class="nav-item" data-open="${kind}" data-key="${k}">${kind==='request'?mBadge(REQ[k].method):mBadge('FLOW')}<span class="mono">${nameOf(k)}</span></button></li>`).join('')}</ul></div></div>`}
+function gotoStep(wk,step){openTab('workflow',wk);selectStep(step,true)}
+$('#map').addEventListener('click',e=>{const n=e.target.closest('[data-node]');if(n){focusService(n.dataset.node);renderMap();$(`[data-node="${n.dataset.node}"]`).focus();return}
+  const l=e.target.closest('[data-edge]');if(l){const p=$('#map')._edges[+l.dataset.edge];const c=p.calls.find(c=>!c.ok)||p.calls[0];gotoStep(c.wk,c.step)}});
+document.addEventListener('click',e=>{const g=e.target.closest('[data-goto]');if(g){const [wk,step]=g.dataset.goto.split('|');gotoStep(wk,step)}});
+
+/* ---------- globals ---------- */
+function renderGlobals(){
+  $('#env-now').textContent=env;$('#glob-path').innerHTML=`auto-post.workspace.json + each service's globals.json · env <b>${env}</b>`;
+  $('#globals-head').innerHTML=`<tr><th scope="col">Key</th><th scope="col">Workspace</th>${SVCS.map(s=>`<th scope="col"><span style="display:inline-flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0">${av(s.id,'av-xs')}<span class="mono">${s.id.replace('-service','')}</span></span></th>`).join('')}<th scope="col">Written by</th></tr>`;
+  $('#globals-body').innerHTML=Object.entries(GLOBALS).map(([k,g])=>{
+    const wsVal=g.secret?`<div class="secret-cell"><span class="mono" id="gv-${k}">${g.ws?'••••••••':'<span class="inherit">set at runtime</span>'}</span>${g.ws?`<button class="btn btn-xs" aria-pressed="false" aria-label="Reveal ${k}" data-reveal="${k}">${icon('eye')}</button>`:''}${icon('lock')}</div>`:`<span class="mono">${esc(envv(g.ws))}</span>`;
+    const cell=s=>g.ov[s.id]!=null?`<span class="ovr"><span class="pill warn" style="align-self:flex-start">${icon('up')}override</span><span class="mono" style="font-size:12px">${esc(envv(g.ov[s.id]))}</span></span>`:`<span class="inherit">${icon('up')}inherits</span>`;
+    return `<tr><th scope="row" style="text-transform:none;letter-spacing:0;font-weight:500">${pillRef('globals.'+k)}</th><td>${wsVal}</td>${SVCS.map(s=>`<td>${cell(s)}</td>`).join('')}<td class="mono" style="font-size:12px">${g.by?`<span class="flag tone ref-globals">${icon('up')}${g.by}</span>`:'<span class="inherit">static</span>'}</td></tr>`}).join('');
+}
+$('#globals-body').addEventListener('click',e=>{const b=e.target.closest('[data-reveal]');if(!b)return;const k=b.dataset.reveal,on=b.getAttribute('aria-pressed')!=='true';
+  b.setAttribute('aria-pressed',on);b.innerHTML=icon(on?'eyeoff':'eye');$('#gv-'+k).textContent=on?GLOBALS[k].ws:'••••••••'});
+$('#env-select').addEventListener('change',e=>{env=e.target.value;$('#ws-sub').textContent=`4 services · ${env}`;renderGlobals();renderRequest();renderScope();announce(`Environment ${env} applied to all 4 services.`);toast('info',`Environment: ${env}`,'Applied to all 4 services')});
+
+/* ---------- problems ---------- */
+const CHECKS=[['xref','Cross-service references'],['unknown','Unknown references'],['missing','Missing bindings'],['dup','Duplicate step ids'],['cycle','Cycles'],['json','Malformed JSON']];
+function renderProblems(){
+  const svcs=new Set(problems.map(p=>p.svc)).size;
+  $('#prob-summary').textContent=problems.length?`${problems.length} error${problems.length>1?'s':''} in ${svcs} of ${SVCS.length} services`:`No problems in ${SVCS.length} services`;
+  $('#checks').innerHTML=CHECKS.map(([k,l])=>{const n=problems.filter(p=>p.kind===k).length;return `<span class="pill ${n?'err':'ok'}">${icon(n?'x':'check')}${l}: ${n}</span>`}).join('')+'<span class="pin" aria-hidden="true">2</span>';
+  let n=-1;
+  $('#prob-body').innerHTML=SVCS.map(s=>{const ps=probsIn(s.id);
+    return `<tr class="grp-row"><th colspan="4" scope="colgroup"><div>${av(s.id)}<span class="mono">${s.id}</span>${ps.length?`<span class="pill err">${icon('x')}${ps.length} problem${ps.length>1?'s':''}</span>`:`<span class="pill ok">${icon('check')}No problems</span>`}${s.id==='orders-service'?'<span class="pin" aria-hidden="true">1</span>':''}</div></th></tr>`+
+    ps.map(p=>{n=problems.indexOf(p);return `<tr><td><span class="pill err">${icon('x')}Error</span>${p.kind==='xref'?' <span class="xs">cross-service</span>':''}</td><td>${esc(p.msg)}<br><small class="muted">${nameOf(p.wk)} › step <code>${p.step}</code>${p.field?` › <code>${p.field}</code>`:''}</small></td><td class="mono" style="font-size:12px">${p.file}:${p.line}:${p.col}</td><td><button class="btn" data-jump="${n}" aria-label="Jump to ${p.file} line ${p.line}">${icon('jump')}Jump to</button></td></tr>`}).join('')}).join('');
+}
+$('#prob-body').addEventListener('click',e=>{const b=e.target.closest('[data-jump]');if(!b)return;const p=problems[+b.dataset.jump];
+  openTab('workflow',p.wk,{focus:false});selStep=p.step;renderPipeline();renderInspector();setMode('json',p.line);const li=$('#ln-'+p.line);li.tabIndex=-1;li.focus();announce(`Line ${p.line}: ${p.msg}`)});
+function runValidate(goTo){setValidateBtn('busy');announce('Validating workspace…');
+  setTimeout(()=>{validate();renderPipeline();renderJSON();if(curView()==='map')renderMap();const n=problems.length;announce(n?`Validation found ${n} problems.`:'Validation passed. No problems.');
+    toast(n?'err':'ok',n?`${n} problem${n>1?'s':''} found`:'Workspace is valid',n?'Includes cross-service references':'All 6 checks passed in 4 services');if(goTo&&n)openTab('problems')},wait(550))}
+$('#validate-btn').onclick=()=>runValidate(true);$('#revalidate').onclick=()=>runValidate(false);
+
+/* ---------- prefs ---------- */
+const prefs=JSON.parse(localStorage.getItem('ap-prefs2')||'{}');
+if(!prefs.motion)prefs.motion=matchMedia('(prefers-reduced-motion: reduce)').matches?'reduce':'full';
+function applyPrefs(){root.dataset.theme=prefs.theme||'dark';root.dataset.density=prefs.density||'comfortable';root.dataset.notes=prefs.notes||'on';root.dataset.motion=prefs.motion;
+  const light=root.dataset.theme==='light';$('#theme-btn').setAttribute('aria-pressed',light);$('#theme-btn use').setAttribute('href',light?'#i-moon':'#i-sun');
+  $('#density-btn').setAttribute('aria-pressed',root.dataset.density==='compact');$('#notes-btn').setAttribute('aria-pressed',root.dataset.notes==='on');$('#motion-btn').setAttribute('aria-pressed',prefs.motion==='reduce');
+  localStorage.setItem('ap-prefs2',JSON.stringify(prefs));requestAnimationFrame(()=>{moveInd();refreshInks();drawLoops()})}
+const LABEL={theme:{light:'Light theme',dark:'Dark theme'},density:{compact:'Compact density',comfortable:'Comfortable density'},notes:{on:'Design notes shown',off:'Design notes hidden'},motion:{reduce:'Reduced motion on',full:'Full motion on'}};
+const toggle=(k,a,b)=>{prefs[k]=(prefs[k]||a)===a?b:a;applyPrefs();announce(LABEL[k][prefs[k]]+'.')};
+$('#theme-btn').onclick=()=>toggle('theme','dark','light');$('#density-btn').onclick=()=>toggle('density','comfortable','compact');$('#notes-btn').onclick=()=>toggle('notes','on','off');$('#motion-btn').onclick=()=>toggle('motion','full','reduce');
+$('#menu-btn').onclick=()=>{const o=$('#side').classList.toggle('open');$('#menu-btn').setAttribute('aria-expanded',o);if(o){$('#ws-btn').focus();setTimeout(moveInd,wait(300))}};
+
+/* ---------- command palette ---------- */
+const pal=$('#palette'),pin=$('#pal-input'),pl=$('#pal-list');let pAct=0,pList=[],pMode='all';
+const fileItems=()=>[...Object.keys(REQ).map(k=>({group:svcOf(k),lead:mBadge(REQ[k].method),label:nameOf(k),hint:`${svcOf(k)}/requests`,run:()=>openTab('request',k)})),
+  ...Object.keys(WF).map(k=>({group:svcOf(k),lead:mBadge('FLOW'),label:nameOf(k),hint:`${svcOf(k)}/workflows`,run:()=>openTab('workflow',k)}))].sort((a,b)=>SVCS.findIndex(s=>s.id===a.group)-SVCS.findIndex(s=>s.id===b.group));
+const cmdItems=()=>[['target','Go to service…','',()=>{setTimeout(()=>openPal('services'),0)}],['map','Open service map','',()=>openTab('map')],['play','Run checkout','orders-service',()=>{openTab('workflow','orders-service:checkout',{focus:false});runWorkflow()}],
+  ['check','Validate workspace','',()=>runValidate(true)],['alert','Show problems','',()=>openTab('problems')],['globe','Globals & environments','',()=>openTab('globals')],['clock','Open last run #57','',()=>openTab('run')],
+  ['sun','Toggle light / dark theme','',()=>toggle('theme','dark','light')],['rows','Toggle compact density','',()=>toggle('density','comfortable','compact')],['motion','Toggle reduce motion','',()=>toggle('motion','full','reduce')],
+  ['note','Toggle design notes','',()=>toggle('notes','on','off')],['layers','Open welcome screen','',()=>openTab('welcome')]].map(c=>({group:'Commands',lead:icon(c[0]),label:c[1],hint:c[2],run:c[3]}));
+const svcItems=()=>SVCS.map((s,i)=>({group:'Services',lead:av(s.id),label:s.id,hint:`Alt+${i+1}`,run:()=>focusService(s.id)}));
+function drawPal(){
+  const q=pin.value.toLowerCase().trim(),src=pMode==='files'?fileItems():pMode==='services'?svcItems():[...fileItems(),...cmdItems()];
+  pList=src.filter(it=>!q||(it.label+' '+it.hint+' '+it.group).toLowerCase().includes(q));pAct=Math.min(pAct,Math.max(0,pList.length-1));
+  let g='',h='';pList.forEach((it,i)=>{if(it.group!==g){g=it.group;h+=`<li class="lb-grp" role="presentation">${S(g)?av(g,'av-xs'):''}${g}</li>`}
+    h+=`<li role="option" id="pc-${i}" aria-selected="${i===pAct}" data-i="${i}">${it.lead}<span class="${it.group==='Commands'?'':'mono'}">${esc(it.label)}</span>${S(it.group)?`<span class="sr-only"> in ${it.group}</span>`:''}<small>${esc(it.hint)}</small></li>`});
+  pl.innerHTML=h||'<li role="presentation" class="muted" style="padding:10px">No matches</li>';
+  pList.length?pin.setAttribute('aria-activedescendant','pc-'+pAct):pin.removeAttribute('aria-activedescendant');
+  $('#pc-'+pAct)&&(pl.scrollTop=Math.max(0,$('#pc-'+pAct).offsetTop-pl.clientHeight+40));
+}
+function openPal(mode='all'){pMode=mode;$('#pal-mode').textContent={all:'All',files:'Files',services:'Services'}[mode];
+  pin.placeholder={all:'Search requests, workflows and commands…',files:'Go to file in any service…',services:'Go to service…'}[mode];
+  pin.value='';pAct=0;drawPal();if(!pal.open)pal.showModal();pin.focus()}
+function runPal(i){const c=pList[i];if(!c)return;pal.close();c.run()}
+$('#palette-btn').onclick=()=>openPal('all');
+pal.addEventListener('click',e=>{if(e.target===pal)pal.close()});
+pin.addEventListener('input',()=>{pAct=0;drawPal()});
+pin.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!pList.length)return;pAct=(pAct+(e.key==='ArrowDown'?1:-1)+pList.length)%pList.length;drawPal()}else if(e.key==='Enter'){e.preventDefault();runPal(pAct)}});
+pl.addEventListener('click',e=>{const li=e.target.closest('[data-i]');li&&runPal(+li.dataset.i)});
+
+/* ---------- shortcuts ---------- */
+function save(){const v=curView(),f=v==='request'?curReq:v==='workflow'?curWf:'workspace';const extra=v==='workflow'&&problems.some(p=>p.wk===curWf)?`${problems.filter(p=>p.wk===curWf).length} problems remain.`:'';announce(`Saved ${f}. ${extra}`);toast(extra?'warn':'ok',`Saved ${f}`,extra)}
+document.addEventListener('keydown',e=>{
+  const mod=e.ctrlKey||e.metaKey,typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if(mod&&e.key.toLowerCase()==='k'){e.preventDefault();pal.open&&pMode==='all'?pal.close():openPal('all')}
+  else if(mod&&e.key.toLowerCase()==='p'){e.preventDefault();openPal('files')}
+  else if(mod&&e.key==='Tab'){e.preventDefault();cycleTab(e.shiftKey?-1:1)}
+  else if(e.altKey&&(e.key==='PageDown'||e.key==='PageUp')){e.preventDefault();cycleTab(e.key==='PageDown'?1:-1)}
+  else if(e.altKey&&/^Digit[1-9]$/.test(e.code)){const s=SVCS[+e.code.slice(5)-1];if(s){e.preventDefault();focusService(s.id)}}
+  else if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();save()}
+  else if(mod&&e.key==='Enter'){e.preventDefault();const v=curView();if(v==='request')send();else if(v==='workflow')runWorkflow();else if(v==='run')playRun()}
+  else if(mod&&e.key.toLowerCase()==='o'){e.preventDefault();openTab('welcome')}
+  else if(e.key==='/'&&!typing&&!pal.open){e.preventDefault();$('#side-filter').focus()}
+  else if(e.key==='Escape'){if(!$('#popmenu').hidden)closeMenu();if($('#side').classList.contains('open')){$('#side').classList.remove('open');$('#menu-btn').focus()}}
+});
+$$('[data-save]').forEach(b=>b.onclick=save);
+
+/* ---------- boot ---------- */
+applyPrefs();validate();initTabs($('[data-tabs=req]'));renderRequest();renderWorkflow();renderTimeline();renderDetail();renderScope();renderGlobals();
+const saved=JSON.parse(localStorage.getItem('ap3-tabs')||'null');
+const validTab=k=>{const [v,key]=k.split('|');return key?(v==='request'?!!REQ[key]:!!WF[key]):!!SINGLE[v]};
+tabs=saved&&saved.tabs.filter(validTab).length?saved.tabs.filter(validTab):['workflow|orders-service:checkout','workflow|auth-service:login','request|payments-service:create_charge','run'];
+activate(saved&&validTab(saved.active)&&tabs.includes(saved.active)?saved.active:tabs[0],{focus:false});
+if(document.fonts)document.fonts.ready.then(()=>{moveInd();refreshInks();drawLoops()});
+</script>
+</body>
+</html>

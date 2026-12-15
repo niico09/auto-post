@@ -365,3 +365,351 @@ pre.body{margin:0;padding:12px 14px;background:var(--bg-2);border:1px solid var(
 .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:10px 14px;border-top:1px solid var(--border)}
 .legend span{display:flex;gap:6px;align-items:center}
 .legend svg{width:28px;height:8px}
+/* ---------- globals / problems / welcome ---------- */
+.secret-cell{display:flex;gap:6px;align-items:center}
+.inherit{color:var(--muted);font-style:italic;font-size:12px;display:inline-flex;gap:4px;align-items:center}
+.inherit .ico{width:12px;height:12px}
+.ovr{display:inline-flex;flex-direction:column;gap:2px}
+.ovr .mono{color:var(--fg)}
+.filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.grp-row th{background:var(--bg-2);text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--fg);font-weight:550}
+.grp-row th>div{display:flex;gap:8px;align-items:center}
+.welcome{max-width:1040px;margin:8px auto;display:grid;gap:22px;width:100%}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:28px;align-items:center;padding:36px;border-radius:20px;border:1px solid var(--border);background:radial-gradient(520px 300px at 82% 35%,oklch(73% .17 50/.13),transparent 70%),linear-gradient(180deg,var(--surface),var(--bg-2));box-shadow:var(--shadow);overflow:hidden}
+.hero h1{font-size:clamp(28px,3.2vw,40px);letter-spacing:-.025em;line-height:1.08;margin:12px 0;text-wrap:balance}
+.hero p{color:var(--fg-2);max-width:46ch;margin:0 0 22px;font-size:14.5px;text-wrap:pretty}
+.eyebrow{display:inline-flex;gap:6px;align-items:center;font:500 11px var(--font-mono);text-transform:uppercase;letter-spacing:.08em;color:var(--accent-ink)}
+.welcome-cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.chain-svg{width:100%;height:auto;display:block}
+.chain-svg .edge{fill:none;stroke:var(--muted);stroke-width:1.6;stroke-dasharray:5 6;animation:dash 1.2s linear infinite}
+.chain-svg .edge-rec{stroke:oklch(var(--solid-l) .15 80)}
+.chain-svg .node-r{fill:var(--surface-2);stroke:var(--border-strong)}
+.chain-svg .node-hi{stroke:var(--accent);filter:drop-shadow(0 6px 16px var(--accent-glow))}
+.chain-svg text{font-family:var(--font-mono);fill:var(--fg)}
+.chain-svg .t-mut{fill:var(--muted)}
+.chain-svg .ab{fill:oklch(70% .14 var(--sh)/.2)}.chain-svg .at{fill:oklch(var(--ink-l) .13 var(--sh));font-weight:700}
+.chain-svg .packet{fill:var(--accent);filter:drop-shadow(0 0 6px var(--accent-glow))}
+.anatomy{font:12.5px/1.75 var(--font-mono);margin:0;white-space:pre;overflow:auto;color:var(--fg-2)}
+.anatomy b{color:var(--fg);font-weight:500}
+/* ---------- palette, menus, toasts ---------- */
+dialog{border:1px solid var(--border-strong);border-radius:16px;padding:0;width:min(600px,92vw);background:var(--surface-2);color:var(--fg);box-shadow:0 30px 80px oklch(0% 0 0/.45);margin-top:12vh}
+dialog[open]{animation:palIn var(--t2) var(--spring)}
+dialog::backdrop{background:oklch(12% .01 265/.5);backdrop-filter:blur(6px);animation:fadeIn var(--t2) var(--ease)}
+.pal-in{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)}
+.pal-in input{flex:1;border:0;font-size:15px;background:transparent;padding:0}
+.pal-in input:focus-visible{box-shadow:none}
+.pal-mode{font:600 10.5px var(--font-ui);text-transform:uppercase;letter-spacing:.07em;color:var(--accent-ink);border:1px solid var(--border-strong);border-radius:5px;padding:1px 6px}
+#pal-list{list-style:none;margin:0;padding:6px;max-height:380px;overflow:auto}
+#pal-list li[role=option]{display:flex;gap:10px;align-items:center;padding:6px 10px;border-radius:var(--r2);cursor:pointer;min-height:34px;color:var(--fg-2)}
+#pal-list li .ico{color:var(--muted)}
+#pal-list li[aria-selected=true]{background:var(--surface-3);color:var(--fg);box-shadow:inset 2px 0 0 var(--accent)}
+#pal-list li[aria-selected=true] .ico{color:var(--accent-ink)}
+#pal-list li small{margin-left:auto;color:var(--muted);font:11px var(--font-mono)}
+.pal-foot{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted)}
+.popmenu{position:fixed;z-index:85;min-width:240px;max-width:320px;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--r2);box-shadow:var(--shadow);padding:5px;animation:pop var(--t2) var(--spring);transform-origin:top left}
+.popmenu [role=menuitem]{display:flex;gap:9px;align-items:center;width:100%;min-height:32px;padding:0 10px;border:0;border-radius:var(--r1);background:none;color:var(--fg-2);font:inherit;text-align:left;cursor:pointer}
+.popmenu [role=menuitem]:hover,.popmenu [role=menuitem]:focus-visible{background:var(--surface-3);color:var(--fg);outline:none;box-shadow:inset 2px 0 0 var(--accent)}
+.popmenu [role=menuitem] small{margin-left:auto;color:var(--muted);font:11px var(--font-mono)}
+.popmenu .mh{font:600 10px var(--font-ui);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:6px 10px 3px}
+.popmenu hr{border:0;border-top:1px solid var(--border);margin:4px 0}
+.toasts{position:fixed;right:18px;bottom:44px;display:grid;gap:8px;z-index:80;pointer-events:none}
+.toast{display:flex;gap:10px;align-items:center;min-width:240px;max-width:360px;padding:10px 14px;border-radius:var(--r2);background:var(--surface-2);border:1px solid var(--border-strong);box-shadow:var(--shadow);font-size:12.5px;animation:toastIn var(--t3) var(--spring)}
+.toast.out{animation:toastOut var(--t2) var(--ease) forwards}
+.toast-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:7px;flex:none}
+.toast b{display:block;font-weight:600}.toast span{color:var(--fg-2)}
+/* ---------- keyframes ---------- */
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}}
+@keyframes fadeIn{from{opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+@keyframes pop{from{opacity:0;transform:scale(.96) translateY(-4px)}}
+@keyframes palIn{from{opacity:0;transform:scale(.96) translateY(-8px)}}
+@keyframes popIn{0%{transform:scale(.6)}100%{transform:scale(1)}}
+@keyframes morph{from{opacity:0;transform:translateY(4px)}}
+@keyframes flow{to{background-position:0 16px}}
+@keyframes travel{0%{top:0;opacity:0}20%{opacity:1}80%{opacity:1}100%{top:20px;opacity:0}}
+@keyframes dash{to{stroke-dashoffset:-24}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 var(--accent-glow)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes branchIn{from{opacity:0;transform:translateX(-10px);max-height:0}to{max-height:180px}}
+@keyframes grow{from{transform:scaleX(0)}}
+@keyframes shimmer{to{background-position:-300% 0}}
+@keyframes flash{0%{background:oklch(70% .15 22/.35)}}
+@keyframes toastIn{from{opacity:0;transform:translateY(12px) scale(.96)}}
+@keyframes toastOut{to{opacity:0;transform:translateY(6px) scale(.98)}}
+@keyframes packet{to{offset-distance:100%}}
+@keyframes focusFlash{0%{box-shadow:0 0 0 2px oklch(var(--solid-l) .14 var(--sh))}100%{box-shadow:inset 0 0 0 1px oklch(70% .14 var(--sh)/.2)}}
+.svc.flash{animation:focusFlash .8s var(--ease)}
+/* reduced motion: top-bar toggle, defaulting to the OS preference */
+[data-motion=reduce] *,[data-motion=reduce] *::before,[data-motion=reduce] *::after,[data-motion=reduce] ::backdrop{animation:none!important;transition-property:opacity!important;transition-duration:.12s!important}
+[data-motion=reduce] .spin{border-right-color:currentColor;opacity:.55}
+[data-motion=reduce] .connector::after,[data-motion=reduce] .chain-svg .packet{display:none}
+/* ---------- responsive ---------- */
+@media (max-width:1320px){.run-grid{grid-template-columns:330px minmax(0,1fr)}.scope-col{grid-column:1/-1}.req-grid{grid-template-columns:1fr}.map-grid{grid-template-columns:1fr}}
+@media (max-width:1120px){.wf-grid{grid-template-columns:1fr}.insp{position:static}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.hero{grid-template-columns:1fr}.palette-btn .lbl{display:none}.palette-btn{flex:none}}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr}.menu-btn{display:inline-flex}.rail{display:none}main{grid-column:1}
+  .side{position:fixed;inset:49px auto 0 0;width:292px;z-index:40;transform:translateX(-100%);transition:transform var(--t3) var(--ease);box-shadow:8px 0 30px oklch(0% 0 0/.35)}
+  .side:not(.open){visibility:hidden}.side.open{transform:none}.crumbs .crumb:not(:last-child),.crumbs .sep,.env span,.statusbar .hints,.palette-btn kbd{display:none}
+  .run-grid,.two{grid-template-columns:1fr}.step-wrap{grid-template-columns:minmax(0,1fr) 176px}.loop-label{width:112px}
+}
+@media (max-width:600px){.step-wrap{grid-template-columns:1fr}.loop-svg{display:none}.loop-label{position:static;translate:none;width:auto;margin:8px 0 0 24px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{padding:22px}.top-tools #density-btn,.top-tools .env,.logo span{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs><linearGradient id="g-ember" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="oklch(82% .14 65)"/><stop offset="1" stop-color="oklch(62% .2 38)"/></linearGradient></defs>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9.5v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-motion" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.8l-10-6.5A1 1 0 0 0 7 5.5z"/></symbol>
+  <symbol id="i-jump" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-6h8v6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7z"/></symbol>
+  <symbol id="i-req" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/><circle cx="5.5" cy="18.5" r="1.5"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/><path d="M6.5 9v3.5a2.5 2.5 0 0 0 2.5 2.5h5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.3 7 15.6 7.7M7 8.3 8.4 15.6M16.4 10l-5.6 6.3"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to main content</a>
+<div class="app">
+<header class="top" role="banner" data-od-id="top-bar">
+  <button class="btn btn-ghost btn-icon menu-btn" id="menu-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="side"><svg class="ico"><use href="#i-rows"/></svg></button>
+  <div class="logo" data-od-id="logo">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="url(#g-ember)"/><circle cx="8" cy="8.5" r="2.6" fill="oklch(19% .035 40)"/><circle cx="18" cy="17.5" r="2.6" fill="oklch(19% .035 40)"/><path d="M10.6 8.8c3.8.3 6 2.2 6.9 5.6" fill="none" stroke="oklch(19% .035 40)" stroke-width="2" stroke-linecap="round"/><path d="M15.4 17.6c-3.8-.3-6-2.2-6.9-5.6" fill="none" stroke="oklch(19% .035 40)" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 3"/></svg>
+    <span>auto-post</span></div>
+  <nav class="crumbs" id="crumbs" aria-label="Breadcrumb" data-od-id="breadcrumb"></nav><span class="pin" aria-hidden="true">6</span>
+  <button class="btn palette-btn" id="palette-btn" data-od-id="palette-trigger" aria-keyshortcuts="Control+K"><span style="display:flex;gap:8px;align-items:center"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search all services…</span></span><kbd>Ctrl K</kbd></button>
+  <div class="top-tools">
+    <label class="env" for="env-select"><span>Env</span>
+      <select id="env-select" data-od-id="env-select" aria-describedby="env-desc"><option>dev</option><option>staging</option><option>prod</option></select></label>
+    <span class="sr-only" id="env-desc">Applies to every service in the workspace.</span>
+    <button class="btn" id="validate-btn" data-od-id="validate-btn" aria-describedby="validate-desc"><span>Validate</span></button>
+    <span class="sr-only" id="validate-desc">Validates every service, including cross-service references.</span>
+    <button class="btn btn-ghost btn-icon" id="theme-btn" aria-pressed="false" aria-label="Light theme" title="Light theme"><svg class="ico"><use href="#i-sun"/></svg></button>
+    <button class="btn btn-ghost btn-icon" id="density-btn" aria-pressed="false" aria-label="Compact density" title="Compact density"><svg class="ico"><use href="#i-rows"/></svg></button>
+    <button class="btn btn-ghost btn-icon" id="motion-btn" aria-pressed="false" aria-label="Reduce motion" title="Reduce motion" data-od-id="reduce-motion-toggle"><svg class="ico"><use href="#i-motion"/></svg></button>
+    <button class="btn btn-ghost" id="notes-btn" aria-pressed="true"><svg class="ico"><use href="#i-note"/></svg>Notes</button>
+  </div>
+</header>
+
+<nav class="rail" id="rail" aria-label="Services quick switch" data-od-id="service-rail"></nav>
+
+<nav class="side" id="side" aria-label="Workspace" data-od-id="sidebar">
+  <div class="nav-ind" id="nav-ind" aria-hidden="true"></div>
+  <button class="ws-head" id="ws-btn" aria-haspopup="menu" aria-expanded="false" data-od-id="workspace-switcher">
+    <span class="ws-mark" aria-hidden="true">AP</span><span style="flex:1;min-width:0"><span class="mono" style="font-weight:600">acme-platform</span><small id="ws-sub">4 services · dev</small></span><svg class="ico"><use href="#i-down"/></svg></button>
+  <div class="filter" data-od-id="sidebar-filter"><svg class="ico"><use href="#i-search"/></svg><label class="sr-only" for="side-filter">Filter requests and workflows in all services</label><input id="side-filter" placeholder="Filter all services…" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd></div>
+  <div>
+    <div class="side-h"><span id="h-ws">Workspace</span><span class="pin" aria-hidden="true">5</span></div>
+    <ul aria-labelledby="h-ws" id="ws-nav">
+      <li><button class="nav-item" data-open="map" data-od-id="nav-map"><svg class="ico"><use href="#i-map"/></svg>Service map</button></li>
+      <li><button class="nav-item" data-open="globals" data-od-id="nav-globals"><svg class="ico"><use href="#i-globe"/></svg>Globals &amp; environments</button></li>
+      <li><button class="nav-item" data-open="problems" data-od-id="nav-problems"><svg class="ico"><use href="#i-alert"/></svg>Problems<span class="end" id="nav-prob-count"></span></button></li>
+    </ul>
+  </div>
+  <div>
+    <div class="side-h"><span id="h-svcs">Services</span><span style="display:flex;gap:2px;align-items:center"><button class="btn btn-xs" id="expand-all" aria-label="Expand all services" title="Expand all"><svg class="ico"><use href="#i-layers"/></svg></button><button class="btn btn-xs" data-open="welcome" aria-label="Add service folder" title="Add service folder"><svg class="ico"><use href="#i-plus"/></svg></button></span></div>
+    <div id="svc-list" role="list" aria-labelledby="h-svcs" data-od-id="service-groups"></div>
+    <p class="no-match" id="no-match" hidden>No requests or workflows match.</p>
+  </div>
+  <div class="hist">
+    <div class="side-h"><span id="h-runs">Run history</span></div>
+    <ul aria-labelledby="h-runs" data-od-id="run-history">
+      <li><button class="nav-item" data-open="run"><span class="pill ok"><svg class="ico"><use href="#i-check"/></svg>Passed</span><span><span class="mono">#57 checkout</span><br><small>4 services · recovered 1×</small></span></button></li>
+      <li><button class="nav-item" data-open="run" data-run-old><span class="pill err"><svg class="ico"><use href="#i-x"/></svg>Failed</span><span><span class="mono">#56 checkout</span><br><small>401 on order · 1 h ago</small></span></button></li>
+      <li><button class="nav-item" data-open="run" data-run-old><span class="pill ok"><svg class="ico"><use href="#i-check"/></svg>Passed</span><span><span class="mono">#55 pay</span><br><small>payments-service · yesterday</small></span></button></li>
+    </ul>
+  </div>
+</nav>
+
+<main id="main" tabindex="-1">
+<nav class="etabs" id="etabs" aria-label="Open editors" data-od-id="editor-tabs"></nav>
+
+<!-- WELCOME -->
+<section class="view" data-view="welcome" aria-labelledby="h1-welcome" hidden data-od-id="view-welcome">
+  <div class="welcome">
+    <div class="hero" data-od-id="welcome-hero">
+      <div>
+        <span class="eyebrow"><svg class="ico"><use href="#i-layers"/></svg>Multi-service workspaces</span>
+        <h1 id="h1-welcome" tabindex="-1">All your services. One workspace. No switching.</h1>
+        <p>A workspace groups several auto-post services — each a folder with globals, requests and workflows. Workflows can call requests in other services, and shared globals and environments apply everywhere.</p>
+        <div class="welcome-cta">
+          <button class="btn btn-primary" data-od-id="cta-create-workspace" data-stub="Create workspace"><svg class="ico"><use href="#i-layers"/></svg>Create workspace</button>
+          <button class="btn" data-od-id="cta-add-service" data-stub="Add service folder"><svg class="ico"><use href="#i-folder"/></svg>Add service folder</button>
+          <button class="btn btn-ghost" data-od-id="cta-open-workspace" data-stub="Open workspace file"><svg class="ico"><use href="#i-file"/></svg>Open workspace file… <kbd>Ctrl O</kbd></button>
+          <span class="pin" aria-hidden="true">1</span>
+        </div>
+      </div>
+      <svg class="chain-svg" viewBox="0 0 440 284" role="img" aria-label="Diagram: orders-service calls auth-service, payments-service and notifications-service" data-od-id="hero-map">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted)"/></marker></defs>
+        <path class="edge" d="M150 142 C 200 142, 210 60, 262 60" marker-end="url(#arr)"/>
+        <path class="edge" d="M150 142 C 205 142, 215 142, 262 142" marker-end="url(#arr)"/>
+        <path class="edge" d="M150 142 C 200 142, 210 224, 262 224" marker-end="url(#arr)"/>
+        <g style="--sh:195"><rect class="node-r node-hi" x="14" y="114" width="136" height="56" rx="12"/><rect class="ab" x="26" y="130" width="24" height="24" rx="7"/><text class="at" x="38" y="146" font-size="9.5" text-anchor="middle">OR</text><text x="58" y="146" font-size="11.5">orders</text></g>
+        <g style="--sh:265"><rect class="node-r" x="270" y="34" width="156" height="52" rx="12"/><rect class="ab" x="282" y="48" width="24" height="24" rx="7"/><text class="at" x="294" y="64" font-size="9.5" text-anchor="middle">AU</text><text x="314" y="64" font-size="11.5">auth</text></g>
+        <g style="--sh:335"><rect class="node-r" x="270" y="116" width="156" height="52" rx="12"/><rect class="ab" x="282" y="130" width="24" height="24" rx="7"/><text class="at" x="294" y="146" font-size="9.5" text-anchor="middle">PA</text><text x="314" y="146" font-size="11.5">payments</text></g>
+        <g style="--sh:110"><rect class="node-r" x="270" y="198" width="156" height="52" rx="12"/><rect class="ab" x="282" y="212" width="24" height="24" rx="7"/><text class="at" x="294" y="228" font-size="9.5" text-anchor="middle">NO</text><text x="314" y="228" font-size="11.5">notifications</text></g>
+        <text x="14" y="272" font-size="10.5" class="t-mut">auto-post.workspace.json · dev / staging / prod</text>
+        <circle class="packet" r="4" style="offset-path:path('M150 142 C 200 142, 210 60, 262 60');animation:packet 2.4s cubic-bezier(.45,0,.2,1) infinite"/>
+        <circle class="packet" r="4" style="offset-path:path('M150 142 C 205 142, 215 142, 262 142');animation:packet 2.4s .8s cubic-bezier(.45,0,.2,1) infinite"/>
+        <circle class="packet" r="4" style="offset-path:path('M150 142 C 200 142, 210 224, 262 224');animation:packet 2.4s 1.6s cubic-bezier(.45,0,.2,1) infinite"/>
+      </svg>
+    </div>
+    <div class="two">
+      <div class="panel"><div class="panel-head"><h2>Workspace anatomy</h2></div>
+<pre class="anatomy panel-body" aria-label="Folder structure"><b>acme-platform/</b>
+├── <b>auto-post.workspace.json</b>  services, shared globals, envs
+├── <b>auth-service/</b>          globals.json · requests/ · workflows/
+├── <b>orders-service/</b>        checkout calls auth, payments, notifications
+├── <b>payments-service/</b>
+└── <b>notifications-service/</b></pre></div>
+      <div class="panel"><div class="panel-head"><h2>Recent workspaces</h2></div>
+        <ul style="list-style:none;margin:0;padding:6px">
+          <li><button class="nav-item" data-open="map"><span class="ws-mark" aria-hidden="true" style="width:24px;height:24px;font-size:9px">AP</span><span class="mono">acme-platform</span><span class="end muted" style="font-size:12px">4 services · open</span></button></li>
+        </ul></div>
+    </div>
+    <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — first run</h2><ol>
+      <li><span class="pin">1</span><span>Three entry points match three real situations: starting fresh (Create workspace, primary), growing an existing one (Add service folder) and opening a teammate's setup (workspace file). Only one is primary.</span></li>
+      <li><span class="pin">2</span><span>A workspace is a thin JSON file that points to existing service folders. Single-service projects keep working unchanged; they're simply a workspace of one.</span></li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- REQUEST -->
+<section class="view" data-view="request" aria-labelledby="h1-request" hidden data-od-id="view-request">
+  <div class="view-head">
+    <span id="req-av"></span>
+    <div><h1 id="h1-request" tabindex="-1" class="mono">create_order</h1><span class="path" id="req-path"></span></div>
+    <div class="actions"><button class="btn" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button></div>
+  </div>
+  <form class="urlbar" id="urlbar" data-od-id="url-bar">
+    <label class="sr-only" for="req-method">Method</label>
+    <select id="req-method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option></select>
+    <label class="sr-only" for="req-url">URL</label>
+    <div class="tplfield"><div class="mirror url-mirror mono" id="url-mirror" aria-hidden="true"><span></span></div><input id="req-url" class="mono" spellcheck="false" autocomplete="off"></div>
+    <button class="btn btn-primary" type="submit" data-od-id="send-btn" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-send"/></svg>Send <kbd>Ctrl ↵</kbd></button>
+  </form>
+  <div class="req-grid">
+    <div class="panel" data-od-id="request-config">
+      <div class="tabs" role="tablist" aria-label="Request parts" data-tabs="req">
+        <button role="tab" id="t-params" aria-controls="p-params">Params</button>
+        <button role="tab" id="t-headers" aria-controls="p-headers">Headers <span class="count" id="c-headers"></span></button>
+        <button role="tab" id="t-body" aria-controls="p-body">Body</button>
+        <button role="tab" id="t-inputs" aria-controls="p-inputs">Inputs <span class="count" id="c-inputs"></span></button>
+        <button role="tab" id="t-outputs" aria-controls="p-outputs">Outputs <span class="count" id="c-outputs"></span></button>
+      </div>
+      <div role="tabpanel" id="p-params" aria-labelledby="t-params" tabindex="0"><div class="empty"><span>No query parameters.</span><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>Add parameter</button></div></div>
+      <div role="tabpanel" id="p-headers" aria-labelledby="t-headers" tabindex="0"></div>
+      <div role="tabpanel" id="p-body" aria-labelledby="t-body" tabindex="0"></div>
+      <div role="tabpanel" id="p-inputs" aria-labelledby="t-inputs" tabindex="0"></div>
+      <div role="tabpanel" id="p-outputs" aria-labelledby="t-outputs" tabindex="0"></div>
+    </div>
+    <div class="panel" data-od-id="response-panel" aria-labelledby="h-resp" aria-busy="false" id="resp-panel">
+      <div class="panel-head"><h2 id="h-resp">Response</h2><div class="resp-meta" id="resp-meta" style="margin-left:auto"></div></div>
+      <div id="resp-body"></div>
+    </div>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — request editor</h2><ol>
+    <li><span class="pin">1</span><span>The service avatar and path sit next to the title, and the URL resolves <code>base_url</code> from this service's globals, falling back to the workspace value. You always know which service you're editing without leaving the file.</span></li>
+    <li><span class="pin">2</span><span>Methods keep their own hue <em>and</em> text label. Service identity uses a separate hue range, always paired with initials and the full name, never color alone.</span></li>
+    <li><span class="pin">3</span><span>Every JSON value in the response is a button; activating it proposes an extractor with its <code>$.path</code>.</span></li>
+  </ol></aside>
+</section>
+
+<!-- WORKFLOW -->
+<section class="view" data-view="workflow" aria-labelledby="h1-workflow" hidden data-od-id="view-workflow">
+  <div class="view-head">
+    <span id="wf-av"></span>
+    <div><h1 id="h1-workflow" tabindex="-1" class="mono">checkout</h1><span class="path" id="wf-path"></span></div>
+    <div class="seg" role="group" aria-label="Editor mode" data-od-id="mode-toggle"><span class="seg-ink" aria-hidden="true"></span>
+      <button aria-pressed="true" data-mode="visual">Visual</button><button aria-pressed="false" data-mode="json">JSON</button>
+    </div>
+    <div class="actions">
+      <button class="btn" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button>
+      <button class="btn btn-primary" id="run-wf" data-od-id="run-workflow-btn" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-play"/></svg>Run workflow <kbd>Ctrl ↵</kbd></button>
+    </div>
+  </div>
+  <div class="gate" id="gate" role="alert" hidden></div>
+  <div class="wf-grid">
+    <div class="panel canvas">
+      <div class="pipeline" id="pipeline" data-od-id="step-pipeline"></div>
+      <ol class="code" id="wf-json" aria-label="Workflow JSON" tabindex="0" hidden></ol>
+    </div>
+    <aside class="panel insp" id="inspector" aria-labelledby="h-insp" data-od-id="step-inspector"></aside>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — workflow builder</h2><ol>
+    <li><span class="pin">1</span><span>Cross-service steps carry a band in the target service's hue, its avatar and the full <code>service:name</code> reference. Connectors say “crosses into payments-service” in text, so the boundary is never color-only.</span></li>
+    <li><span class="pin">2</span><span>The inspector's “Calls” picker lists every request or workflow in the workspace, grouped by service. Picking from another service writes the <code>service:name</code> prefix for you — no typing typos like <code>create_chrge</code>.</span></li>
+    <li><span class="pin">3</span><span>The 401 recovery loop runs <code>auth-service:login</code> and is drawn as an amber dashed path with a text label. The inspector exposes the same rule as form fields.</span></li>
+    <li><span class="pin">4</span><span>Run is blocked with an explanation while problems exist. Fix the target of <code>charge</code> and bind <code>notify.to</code> to unblock it.</span></li>
+    <li><span class="pin">5</span><span>No more project switching: every service stays visible in the sidebar as a collapsible group (avatar + full name + problem count). Pin keeps favorites on top, Focus collapses the rest, the filter searches all services at once, and the rail jumps with Alt+1–9.</span></li>
+    <li><span class="pin">6</span><span>Files from different services open side by side as editor tabs with a service-colored top bar and avatar (Ctrl+Tab, or Alt+PgDn in a browser). Each breadcrumb segment is a menu: workspace, service, file. Ctrl+P finds any file in any service.</span></li>
+  </ol></aside>
+</section>
+
+<!-- RUN -->
+<section class="view" data-view="run" aria-labelledby="h1-run" hidden data-od-id="view-run">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-play"/></svg></span>
+    <div><h1 id="h1-run" tabindex="-1">Run <span class="mono">#57 · checkout</span></h1><span class="path">orders-service · 14:02:11 · env dev · saved version</span></div>
+    <span class="pill ok" id="run-pill"><svg class="ico"><use href="#i-check"/></svg>Passed · recovered 1×</span>
+    <div class="actions"><button class="btn btn-primary" id="rerun" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-loop"/></svg>Re-run <kbd>Ctrl ↵</kbd></button></div>
+  </div>
+  <div class="stats" data-od-id="run-counters">
+    <div class="panel stat"><span class="stat-v" data-stat="sent">6</span><span class="stat-l"><svg class="ico"><use href="#i-send"/></svg>Requests sent</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="ok">5</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 150)"><use href="#i-check"/></svg>2xx responses</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="err">1</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 22)"><use href="#i-x"/></svg>4xx responses</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="rec">1</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 80)"><use href="#i-loop"/></svg>Recoveries</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="svcs">4</span><span class="stat-l"><svg class="ico"><use href="#i-layers"/></svg>Services touched</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="ms">732</span><span class="stat-l"><svg class="ico"><use href="#i-clock"/></svg>ms elapsed</span></div>
+  </div>
+  <div class="run-grid">
+    <div style="display:grid;gap:var(--gap)">
+      <div class="panel" data-od-id="run-timeline"><div class="panel-head"><h2 id="h-tl">Timeline</h2><span class="pin" aria-hidden="true">1</span></div>
+        <div class="lanes panel-body" id="lanes" style="padding-bottom:0"></div>
+        <ol class="timeline" id="timeline" aria-labelledby="h-tl"></ol></div>
+      <div class="panel" data-od-id="run-outputs"><div class="panel-head"><h2>Final outputs</h2><button class="btn btn-ghost" style="margin-left:auto" id="copy-out"><svg class="ico"><use href="#i-copy"/></svg><span>Copy JSON</span></button></div>
+        <div class="panel-body"><pre class="body" id="outputs"></pre></div></div>
+    </div>
+    <div class="panel" data-od-id="run-step-detail" aria-labelledby="h-detail">
+      <div class="panel-head"><h2 id="h-detail">Step detail</h2></div>
+      <div class="panel-body" id="detail"></div>
+    </div>
+    <aside class="panel scope-col" aria-labelledby="h-scope" data-od-id="scope-inspector">
+      <div class="panel-head"><h2 id="h-scope">Scope inspector</h2><span class="pin" aria-hidden="true">2</span></div>
+      <div class="panel-body" style="display:grid;gap:14px">
+        <div class="scrub"><label for="scrub">Point in time</label><input type="range" id="scrub" min="1" max="6" value="2"><span class="muted" id="scrub-label" style="font-size:12px"></span></div>
+        <div id="scope"></div>
+      </div>
+    </aside>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — run view</h2><ol>
+    <li><span class="pin">1</span><span>Each step's rail takes its service's hue and shows avatar + name. When the run moves to another service, the step says “crosses into …” in text. The lane legend counts steps per service.</span></li>
+    <li><span class="pin">2</span><span>The scope inspector says where each global came from (workspace, or a service override) for the selected step's service, because <code>base_url</code> legitimately differs per service.</span></li>
+    <li><span class="pin">3</span><span>Pending → running → passed/failed still animates, with a spinner and text; the recovery branch slides in on an amber dashed rail. Every step is announced once via the aria-live status bar.</span></li>
+  </ol></aside>
+</section>
+

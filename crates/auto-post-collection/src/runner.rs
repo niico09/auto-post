@@ -295,3 +295,230 @@ async fn execute_item(
     }
 }
 
+#[derive(Clone, Copy)]
+enum ScriptPhase {
+    Prerequest,
+    Test,
+}
+
+/// Scripts in execution order: pre-request runs outside-in, tests inside-out.
+fn collect_scripts<'a>(
+    collection: &'a Collection,
+    folders: &[&'a Folder],
+    item: &'a RequestItem,
+    phase: ScriptPhase,
+) -> Vec<(ScriptOrigin<'a>, &'a str)> {
+    let mut scripts = Vec::new();
+    match phase {
+        ScriptPhase::Prerequest => {
+            if let Some(source) = collection.scripts.prerequest.as_deref() {
+                scripts.push((ScriptOrigin::Collection, source));
+            }
+            for folder in folders {
+                if let Some(source) = folder.scripts.prerequest.as_deref() {
+                    scripts.push((ScriptOrigin::Folder(&folder.name), source));
+                }
+            }
+            if let Some(source) = item.scripts.prerequest.as_deref() {
+                scripts.push((ScriptOrigin::Request(&item.name), source));
+            }
+        }
+        ScriptPhase::Test => {
+            if let Some(source) = item.scripts.test.as_deref() {
+                scripts.push((ScriptOrigin::Request(&item.name), source));
+            }
+            for folder in folders.iter().rev() {
+                if let Some(source) = folder.scripts.test.as_deref() {
+                    scripts.push((ScriptOrigin::Folder(&folder.name), source));
+                }
+            }
+            if let Some(source) = collection.scripts.test.as_deref() {
+                scripts.push((ScriptOrigin::Collection, source));
+            }
+        }
+    }
+    scripts
+}
+
+fn run_scripts(
+    scripts: Vec<(ScriptOrigin<'_>, &str)>,
+    phase: ScriptPhase,
+    store: &mut VariableStore,
+    request: &mut ScriptRequest,
+    response: Option<&ScriptResponse>,
+    tests: &mut Vec<TestResult>,
+    logs: &mut Vec<String>,
+) -> Option<String> {
+    let prefix = match phase {
+        ScriptPhase::Prerequest => "pre-request",
+        ScriptPhase::Test => "test",
+    };
+    for (origin, source) in scripts {
+        let context = ScriptContext {
+            variables: store,
+            request,
+            response,
+        };
+        match run_script(source, context) {
+            Ok(outcome) => {
+                tests.extend(outcome.tests);
+                logs.extend(outcome.logs);
+            }
+            Err(error) => return Some(format!("{prefix} script at {origin}: {error}")),
+        }
+    }
+    None
+}
+
+async fn send_and_snapshot(
+    prepared: &Prepared,
+    http: &dyn HttpClient,
+) -> Result<(HttpResponse, ScriptResponse, ResponseSnapshot, u64), HttpError> {
+    let request = HttpRequest {
+        method: prepared.method,
+        url: prepared.url.clone(),
+        headers: prepared.headers.iter().cloned().collect(),
+        body: prepared.body.clone().map(RequestBody::Text),
+    };
+    let started = Instant::now();
+    let response = http.send(request).await?;
+    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let script_response = ScriptResponse {
+        code: response.status(),
+        status: status_phrase(response.status()).to_owned(),
+        headers: response
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect(),
+        body: response.body_text().to_owned(),
+        response_time_ms: duration_ms,
+    };
+    let snapshot = ResponseSnapshot {
+        status: response.status(),
+        headers: response
+            .headers()
+            .iter()
+            .map(|(name, value)| HeaderOut {
+                name: name.clone(),
+                value: mask_header_value(name, value).to_owned(),
+            })
+            .collect(),
+        body: response.body_text().to_owned(),
+        duration_ms,
+    };
+    Ok((response, script_response, snapshot, duration_ms))
+}
+
+/// The resolved request ready to send.
+struct Prepared {
+    method: HttpMethod,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum PrepareError {
+    #[error(transparent)]
+    Template(#[from] TemplateError),
+    #[error("unsupported method `{method}`")]
+    UnsupportedMethod { method: String },
+}
+
+fn prepare_request(
+    item: &RequestItem,
+    collection: &Collection,
+    folders: &[&Folder],
+    script_request: &ScriptRequest,
+    store: &VariableStore,
+) -> Result<Prepared, PrepareError> {
+    let mut url = resolve_string(&script_request.url, store)?;
+
+    // Enabled/mutated headers, resolved; duplicate names (case-insensitive) keep the last.
+    let mut headers: Vec<(String, String)> = Vec::new();
+    for (name, value) in &script_request.headers {
+        let name = resolve_string(name, store)?;
+        let value = resolve_string(value, store)?;
+        if let Some(existing) = headers
+            .iter_mut()
+            .find(|(existing, _)| existing.eq_ignore_ascii_case(&name))
+        {
+            *existing = (name, value);
+        } else {
+            headers.push((name, value));
+        }
+    }
+
+    let mut default_content_type: Option<&'static str> = None;
+    let body = match &item.body {
+        None => None,
+        Some(Body::Raw { content, language }) => {
+            let text = resolve_string(content, store)?;
+            default_content_type = match language.as_deref().map(str::to_ascii_lowercase).as_deref()
+            {
+                Some("json") => Some("application/json"),
+                Some("xml") => Some("application/xml"),
+                Some("text") => Some("text/plain"),
+                _ => None,
+            };
+            Some(text)
+        }
+        Some(Body::UrlEncoded(pairs)) => {
+            let mut encoded = Vec::new();
+            for pair in pairs.iter().filter(|pair| !pair.disabled) {
+                let key = resolve_string(&pair.key, store)?;
+                let value = resolve_string(&pair.value, store)?;
+                encoded.push(format!(
+                    "{}={}",
+                    percent_encode(&key),
+                    percent_encode(&value)
+                ));
+            }
+            default_content_type = Some("application/x-www-form-urlencoded");
+            Some(encoded.join("&"))
+        }
+    };
+    if let Some(default) = default_content_type {
+        if !headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        {
+            headers.push(("Content-Type".to_owned(), default.to_owned()));
+        }
+    }
+
+    if let Some(auth) = effective_auth(collection, folders, item) {
+        apply_auth(auth, store, &mut headers, &mut url)?;
+    }
+
+    Ok(Prepared {
+        method: http_method(&item.method)?,
+        url,
+        headers,
+        body,
+    })
+}
+
+fn http_method(method: &str) -> Result<HttpMethod, PrepareError> {
+    HttpMethod::parse(method).ok_or_else(|| PrepareError::UnsupportedMethod {
+        method: method.to_ascii_uppercase(),
+    })
+}
+
+/// Where a script lives, for error messages.
+enum ScriptOrigin<'a> {
+    Collection,
+    Folder(&'a str),
+    Request(&'a str),
+}
+
+impl fmt::Display for ScriptOrigin<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ScriptOrigin::Collection => write!(f, "collection"),
+            ScriptOrigin::Folder(name) => write!(f, "folder \"{name}\""),
+            ScriptOrigin::Request(name) => write!(f, "request \"{name}\""),
+        }
+    }
+}

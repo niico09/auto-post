@@ -69,7 +69,7 @@ A JSON object: `{ "base_url": "https://api.example.com", "user": "demo" }`.
 }
 ```
 
-* `method`: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`. `url` is required.
+* `method`: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. `url` is required.
 * `headers` (string values) and `body` (any JSON, sent as JSON) are optional and
   may contain templates over `inputs`.
 * `inputs`: an input without `default` is required.
@@ -158,6 +158,219 @@ cargo run -p auto-post-cli -- run profile --dir examples/basic \
 `examples/basic` shows globals, locals, a nested workflow (`profile` calls
 `login`), `set_global` to share the login token, and a 401 recovery that re-runs
 `login` and retries `get_profile`.
+
+## Postman-compatible collections
+
+`auto-post-collection` implements the headless core of Postman: nested
+collection folders, environments and secrets, inherited authentication,
+declarative assertions, JavaScript pre-request/test scripts, and a collection
+runner. It is exposed by `auto-post-cli`; there is no UI.
+
+See `examples/postman/demo.postman_collection.json` and
+`examples/postman/dev.postman_environment.json` for a complete example. Its
+base URL is a placeholder, so use `--var base_url=https://your-api.test` or edit
+the environment before running it against a real API.
+
+### Collection import and export
+
+The importer and exporter support **Postman Collection v2.1**
+(`https://schema.getpostman.com/json/collection/v2.1.0/collection.json`).
+Unknown Postman fields are ignored during import. Supported collection data
+includes:
+
+* Nested folders and requests, collection/folder variables, descriptions, and
+  collection/folder/request events and authentication.
+* `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` methods
+  (normalized to uppercase).
+* URLs as strings or Postman URL objects, enabled/disabled headers, raw bodies
+  with an optional raw language, and urlencoded bodies with enabled/disabled
+  pairs.
+* Bearer, Basic, API-key, and no-auth settings, plus
+  `x-auto-post-assertions` on requests.
+
+`collection export` reads a collection and writes canonical v2.1 JSON. The
+importer and exporter preserve the supported collection model across a
+round-trip; unsupported Postman features are not added by the exporter.
+
+### Environments, variables, and secrets
+
+Environment and globals files use Postman's environment JSON shape: `name` and
+`values`, where each value has a `key`, any JSON `value`, a `type` of
+`"default"` or `"secret"`, and an optional `enabled` flag. Values are enabled
+by default. `_postman_variable_scope` may be `"environment"` or `"globals"`.
+
+Template reads use this precedence, from highest to lowest:
+
+```
+local > environment > collection > globals
+```
+
+The last entry for a key wins within a scope. Folder variables overlay the
+collection variables from the outermost folder to the innermost, so the
+innermost value wins. `--var KEY=VALUE` overrides the environment scope; its
+value is parsed as JSON when valid, just like `--global` for workflow runs.
+
+Script writes to environment, globals, and collection variables persist for
+the rest of the collection run, but are never written back to their files.
+Local variables are new for each item.
+
+Enabled, non-empty environment/global secrets are redacted as `***` in verbose
+logs and resolved URLs in the report. Response `authorization`,
+`proxy-authorization`, `cookie`, and `set-cookie` headers are also redacted.
+
+### `{{variable}}` templates
+
+Postman-style `{{name}}` placeholders (the name is trimmed) are resolved in
+URLs, enabled header names and values, raw bodies, urlencoded keys and values,
+and authentication fields.
+
+* An unknown variable fails the item with ``unknown variable `<name>``.
+* `{{}}` or a whitespace-only placeholder fails with
+  `empty variable placeholder`.
+* An opening `{{` without a closing `}}` is left literal.
+* Strings are inserted as-is; null becomes an empty string; numbers, booleans,
+  objects, and arrays use compact JSON.
+* Substitution is not recursive: a `{{...}}` sequence inside an inserted value
+  is not expanded again.
+
+### Inherited authentication
+
+Authentication is resolved along `collection -> outer folders -> inner folders
+-> request`; the closest explicit setting wins. `noauth` disables inherited
+authentication, while no setting anywhere means no authentication. Bearer and
+Basic add an `Authorization` header. API keys can add either a header or a
+percent-encoded query parameter. An explicit request header with the same name
+(case-insensitive) always wins over generated authentication; an empty API-key
+header name adds nothing.
+
+### JavaScript scripts
+
+Pre-request and test events run synchronously in a fresh embedded JavaScript
+engine for each script. Scripts share variable scopes through the API, not JS
+global state. An infinite or excessively long loop is stopped at the
+1,000,000-iteration limit.
+
+The supported API is:
+
+* `pm.variables.get/set/unset/has/replaceIn`; `set` writes to local scope.
+* `pm.environment`, `pm.globals`, and `pm.collectionVariables`, each with
+  `get/set/unset/has` for that scope.
+* Read-only `pm.request.method` and `pm.request.url`; `pm.request.headers`
+  supports `get(name)`, `upsert({key, value})`, `add({key, value})`, and
+  `remove(name)`.
+* In test scripts, `pm.response` provides `code`, canonical `status`, `text()`,
+  `json()`, `headers.get(name)`, and `responseTime` in milliseconds. It is
+  `undefined` in pre-request scripts.
+* `pm.test(name, fn)` records passed/failed tests. `pm.expect` supports `to`,
+  `be`, `have`, and `not` chains with `equal`, `eql`, `above`, `below`,
+  `include`, `property`, `a`/`an`, `lengthOf`, and the `true`, `false`, `null`,
+  `undefined`, and `ok` flags.
+* `console.log`, `console.warn`, and `console.error` append captured messages
+  to the item's report logs.
+
+For each request, pre-request scripts run from collection to outer folders,
+inner folders, then the request. Templates and auth are then resolved and the
+request is sent. Declarative assertions run after the response, followed by
+test scripts from request to inner folders, outer folders, then collection. An
+uncaught pre-request error aborts the item before sending; an uncaught test
+error is reported while retaining tests already registered.
+
+### Declarative assertions
+
+A request can declare `x-auto-post-assertions`. Every assertion is evaluated,
+even when an earlier one fails. For example:
+
+```json
+{
+  "x-auto-post-assertions": [
+    { "type": "status_equals", "value": 200 },
+    { "type": "json_exists", "path": "$.token" },
+    { "type": "header_contains", "name": "content-type", "value": "json" },
+    { "type": "duration_below_ms", "value": 2000 }
+  ]
+}
+```
+
+The supported types are `status_equals` (`value`), `status_in` (`values`),
+`json_exists` (`path`), `json_equals` (`path`, `value`), `body_contains`
+(`value`), `header_equals` (`name`, `value`), `header_contains` (`name`,
+`value`), and `duration_below_ms` (`value`). JSON paths use the same `$.a.b[0]`
+syntax as workflow extractors; header lookup is case-insensitive.
+
+### Runner report
+
+A run prints a pretty JSON report with this shape:
+
+```json
+{
+  "collection": "auto-post Postman demo",
+  "passed": 1,
+  "failed": 0,
+  "items": [
+    {
+      "name": "Get profile",
+      "path": ["Demo API", "Account", "Get profile"],
+      "method": "GET",
+      "url": "https://api.example.com/me",
+      "response": {
+        "status": 200,
+        "headers": [{ "name": "content-type", "value": "application/json" }],
+        "body": "{\"name\":\"demo\"}",
+        "duration_ms": 12
+      },
+      "tests": [{ "name": "status equals 200", "passed": true, "error": null }],
+      "logs": [],
+      "error": null,
+      "passed": true
+    }
+  ]
+}
+```
+
+Requests run in document order (depth-first). `--folder` and `--item` filter
+them by folder path or request name. `passed` and `failed` count items, not
+individual tests. An item passes when it has no run error and all of its tests
+pass; an HTTP error status alone does not fail an item without an assertion or
+test that rejects it. Transport errors have `response: null` and an `error`.
+
+### Collection CLI
+
+```
+auto-post collection run <collection.json> [--environment <file>] [--globals <file>]
+    [--folder <name>]... [--item <name>]... [--var KEY=VALUE]... [--verbose]
+auto-post collection export <collection.json> [--output <file>]
+```
+
+For example:
+
+```
+auto-post collection run examples/postman/demo.postman_collection.json \
+    --environment examples/postman/dev.postman_environment.json \
+    --folder "Demo API" --var base_url=https://your-api.test --verbose
+
+auto-post collection export examples/postman/demo.postman_collection.json \
+    --output normalized.postman_collection.json
+```
+
+`collection run` writes the report to stdout and verbose request logs to
+stderr. `collection export` writes to stdout unless `--output` is given. Exit
+codes are `0` for a successful export or a run with no failed items, `1` for a
+failed item, file/import error, or run error, and `2` for invalid CLI
+arguments. File/import errors are printed as `error: <message>` on stderr.
+
+### Phase 1 limitations / not supported
+
+* No UI and no `pm.sendRequest`; scripts are synchronous only.
+* No Postman dynamic variables such as `{{$timestamp}}` or `{{$guid}}`.
+* No `formdata`, `file`, or `graphql` body modes.
+* No OAuth2, AWS, digest, or other authentication types beyond bearer, Basic,
+  API key, and no-auth.
+* No cookie jar.
+* Duplicate enabled request headers are folded case-insensitively; the last
+  header wins rather than preserving duplicates.
+* No mock servers, monitors, generated documentation, or Postman cloud sync.
+* No environment export and no write-back of runtime variable changes to
+  collection, environment, or globals files.
 
 ## Development
 

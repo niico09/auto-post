@@ -3,11 +3,13 @@
 //! * [`args`]: argument parsing (clap) and `KEY=VALUE` parsing.
 //! * [`commands`]: `validate` and `run` handlers, independent of the process
 //!   environment (output sink and HTTP client are injected).
+//! * [`collection`]: Postman collection import/export and run handlers.
 //! * [`logging`]: verbose request logging with secret masking.
 //!
 //! Exit codes: 0 success, 1 validation/run failure, 2 usage error.
 
 pub mod args;
+pub mod collection;
 pub mod commands;
 pub mod error;
 pub mod logging;
@@ -20,7 +22,7 @@ use auto_post_core::http::{HttpClient, ReqwestClient};
 use clap::error::ErrorKind;
 use clap::Parser;
 
-use args::{Cli, Command};
+use args::{Cli, CollectionCommand, Command};
 use logging::LoggingClient;
 
 /// Process exit codes.
@@ -48,7 +50,7 @@ where
     };
     let mut stdout = std::io::stdout();
     match dispatch(cli, &mut stdout).await {
-        Ok(()) => ExitCode::from(EXIT_OK),
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::from(EXIT_FAILURE)
@@ -56,17 +58,32 @@ where
     }
 }
 
-async fn dispatch(cli: Cli, out: &mut dyn Write) -> Result<(), error::CliError> {
+async fn dispatch(cli: Cli, out: &mut dyn Write) -> Result<u8, error::CliError> {
     match cli.command {
-        Command::Validate(args) => commands::validate(&args, out),
+        Command::Validate(args) => {
+            commands::validate(&args, out)?;
+            Ok(EXIT_OK)
+        }
         Command::Run(args) => {
             let client = ReqwestClient::default();
             if args.verbose {
                 let logging = LoggingClient::new(client, |line: &str| eprintln!("{line}"));
-                commands::run(&args, &logging as &dyn HttpClient, out).await
+                commands::run(&args, &logging as &dyn HttpClient, out).await?;
             } else {
-                commands::run(&args, &client as &dyn HttpClient, out).await
+                commands::run(&args, &client as &dyn HttpClient, out).await?;
             }
+            Ok(EXIT_OK)
         }
+        Command::Collection(args) => match args.command {
+            CollectionCommand::Run(args) => {
+                let client = ReqwestClient::default();
+                let succeeded = collection::run(&args, &client, out).await?;
+                Ok(if succeeded { EXIT_OK } else { EXIT_FAILURE })
+            }
+            CollectionCommand::Export(args) => {
+                collection::export(&args, out)?;
+                Ok(EXIT_OK)
+            }
+        },
     }
 }

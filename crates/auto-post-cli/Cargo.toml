@@ -13,6 +13,7 @@ name = "auto-post"
 path = "src/main.rs"
 
 [dependencies]
+auto-post-collection = { path = "../auto-post-collection" }
 auto-post-core = { path = "../auto-post-core" }
 async-trait = { workspace = true }
 clap = { workspace = true }

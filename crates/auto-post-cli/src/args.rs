@@ -19,6 +19,56 @@ pub enum Command {
     Validate(ValidateArgs),
     /// Run a workflow and print its outputs as pretty JSON on stdout.
     Run(RunArgs),
+    /// Import, export, or run a Postman Collection v2.1 document.
+    Collection(CollectionArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct CollectionArgs {
+    #[command(subcommand)]
+    pub command: CollectionCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CollectionCommand {
+    /// Run a collection and print its report as pretty JSON on stdout.
+    Run(CollectionRunArgs),
+    /// Export a collection as canonical Postman Collection v2.1 JSON.
+    Export(CollectionExportArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct CollectionRunArgs {
+    /// Postman Collection v2.1 JSON file.
+    pub collection: PathBuf,
+    /// Postman environment JSON file.
+    #[arg(long, value_name = "FILE")]
+    pub environment: Option<PathBuf>,
+    /// Postman globals JSON file.
+    #[arg(long, value_name = "FILE")]
+    pub globals: Option<PathBuf>,
+    /// Run requests below a folder with this name. Repeatable.
+    #[arg(long = "folder", value_name = "NAME")]
+    pub folders: Vec<String>,
+    /// Run requests with this item name. Repeatable.
+    #[arg(long = "item", value_name = "NAME")]
+    pub items: Vec<String>,
+    /// Override an environment value, `KEY=VALUE`. Repeatable. VALUE is parsed
+    /// as JSON when valid, otherwise used as a string.
+    #[arg(long = "var", value_name = "KEY=VALUE", value_parser = parse_key_value)]
+    pub vars: Vec<KeyValue>,
+    /// Log each request and its status on stderr (secrets masked).
+    #[arg(long)]
+    pub verbose: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct CollectionExportArgs {
+    /// Postman Collection v2.1 JSON file.
+    pub collection: PathBuf,
+    /// Write the canonical JSON to this file instead of stdout.
+    #[arg(long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -124,5 +174,85 @@ mod tests {
     #[test]
     fn run_requires_a_workflow_name() {
         assert!(Cli::try_parse_from(["auto-post", "run"]).is_err());
+    }
+
+    #[test]
+    fn parses_collection_run_command() {
+        let cli = Cli::try_parse_from([
+            "auto-post",
+            "collection",
+            "run",
+            "collection.json",
+            "--environment",
+            "dev.json",
+            "--globals",
+            "globals.json",
+            "--folder",
+            "Auth",
+            "--folder",
+            "Admin",
+            "--item",
+            "Login",
+            "--item",
+            "Health",
+            "--var",
+            "retries=2",
+            "--var",
+            "mode=fast",
+            "--verbose",
+        ])
+        .unwrap();
+        let Command::Collection(collection) = cli.command else {
+            panic!("expected collection");
+        };
+        let CollectionCommand::Run(run) = collection.command else {
+            panic!("expected collection run");
+        };
+        assert_eq!(run.collection, PathBuf::from("collection.json"));
+        assert_eq!(run.environment, Some(PathBuf::from("dev.json")));
+        assert_eq!(run.globals, Some(PathBuf::from("globals.json")));
+        assert_eq!(run.folders, ["Auth", "Admin"]);
+        assert_eq!(run.items, ["Login", "Health"]);
+        assert_eq!(run.vars.len(), 2);
+        assert_eq!(run.vars[0].value, json!(2));
+        assert_eq!(run.vars[1].value, json!("fast"));
+        assert!(run.verbose);
+    }
+
+    #[test]
+    fn parses_collection_export_command() {
+        let cli = Cli::try_parse_from([
+            "auto-post",
+            "collection",
+            "export",
+            "collection.json",
+            "--output",
+            "canonical.json",
+        ])
+        .unwrap();
+        let Command::Collection(collection) = cli.command else {
+            panic!("expected collection");
+        };
+        let CollectionCommand::Export(export) = collection.command else {
+            panic!("expected collection export");
+        };
+        assert_eq!(export.collection, PathBuf::from("collection.json"));
+        assert_eq!(export.output, Some(PathBuf::from("canonical.json")));
+    }
+
+    #[test]
+    fn collection_commands_require_their_arguments() {
+        assert!(Cli::try_parse_from(["auto-post", "collection"]).is_err());
+        assert!(Cli::try_parse_from(["auto-post", "collection", "run"]).is_err());
+        assert!(Cli::try_parse_from(["auto-post", "collection", "export"]).is_err());
+        assert!(Cli::try_parse_from([
+            "auto-post",
+            "collection",
+            "run",
+            "collection.json",
+            "--var",
+            "invalid"
+        ])
+        .is_err());
     }
 }

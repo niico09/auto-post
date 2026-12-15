@@ -170,9 +170,42 @@ cargo test --workspace
 The runner depends on the `HttpClient` trait, so workflows are tested with fake
 transports and no network.
 
+## Desktop app (work in progress)
+
+`apps/desktop` is a [Tauri 2](https://tauri.app) app: a React + TypeScript
+frontend and a Rust backend (`apps/desktop/src-tauri`) that calls
+`auto-post-core`. The backend crate is not part of the root Cargo workspace,
+so `cargo test --workspace` never builds WebKit or needs the frontend.
+
+Its look follows the approved prototype in `design/prototype/`
+(`auto-post-shell.html`).
+
+Today the app can add project folders as services. It lists every service in
+the sidebar and the service rail, opens files from any service in editor tabs,
+and searches everything from the palette. It shows the engine's validation
+problems per service. Editing, sending requests and running workflows are not
+built yet.
+
+Requirements: Rust, Node.js with pnpm, and the
+[Tauri system dependencies](https://tauri.app/start/prerequisites/) (WebKitGTK
+4.1 on Linux).
+
+```
+cd apps/desktop
+pnpm install
+pnpm tauri dev        # run the app
+pnpm test             # frontend tests (vitest)
+pnpm build            # typecheck + production frontend build
+cd src-tauri && cargo test
+```
+
+Keyboard: `Ctrl+K` search everything, `Ctrl+P` go to file, `Alt+1..9` switch
+service, `/` filter the sidebar, `Ctrl+W` close tab.
+
 ## Roadmap
 
-* A UI on top of `auto-post-core` to edit manifests and inspect runs.
+* Desktop app: request editor and send, workflow builder, run view, globals
+  and environments, service map (see `odd/tasks/desktop-ui.md`).
 * Structured run events (per step, per recovery) instead of request-level
   logging.
 * More recovery actions beyond `retry`, and non-JSON bodies.

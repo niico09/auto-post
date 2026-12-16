@@ -1,0 +1,1148 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-density="comfortable" data-notes="on" data-motion="full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>auto-post — HTTP workflows</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* ---------- tokens ---------- */
+:root{
+  --font-ui:'Geist',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  --font-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.22,1,.36,1);--spring:cubic-bezier(.34,1.45,.64,1);--t1:150ms;--t2:220ms;--t3:300ms;
+  --r1:6px;--r2:9px;--r3:14px;--ctl:32px;--pad:18px;--gap:14px;--fs:13.5px;
+}
+[data-theme=dark]{
+  color-scheme:dark;
+  --bg:oklch(14.5% .012 265);--bg-2:oklch(16.5% .013 265);--surface:oklch(19.5% .014 265);--surface-2:oklch(22.5% .015 265);--surface-3:oklch(27% .016 265);
+  --border:oklch(100% 0 0/.075);--border-strong:oklch(100% 0 0/.15);--hover:oklch(100% 0 0/.06);
+  --fg:oklch(96% .005 265);--fg-2:oklch(86% .01 265);--muted:oklch(71% .015 265);
+  --accent:oklch(73% .17 50);--accent-hi:oklch(79% .15 58);--accent-lo:oklch(66% .19 42);--on-accent:oklch(19% .035 40);
+  --accent-ink:oklch(80% .14 55);--accent-glow:oklch(73% .17 50/.28);--focus:oklch(80% .14 55);
+  --ink-l:84%;--ink-c:.13;--tint-a:.16;--solid-l:72%;
+  --shadow:0 1px 0 oklch(100% 0 0/.04) inset,0 8px 24px oklch(0% 0 0/.35);
+  --grid:oklch(100% 0 0/.028);
+}
+[data-theme=light]{
+  color-scheme:light;
+  --bg:oklch(98% .004 265);--bg-2:oklch(96.5% .006 265);--surface:oklch(100% 0 0);--surface-2:oklch(97.5% .005 265);--surface-3:oklch(93.5% .008 265);
+  --border:oklch(25% .03 265/.1);--border-strong:oklch(25% .03 265/.2);--hover:oklch(25% .03 265/.06);
+  --fg:oklch(20% .02 265);--fg-2:oklch(32% .02 265);--muted:oklch(47% .02 265);
+  --accent:oklch(72% .17 50);--accent-hi:oklch(77% .15 58);--accent-lo:oklch(66% .19 42);--on-accent:oklch(19% .035 40);
+  --accent-ink:oklch(50% .16 42);--accent-glow:oklch(70% .17 50/.25);--focus:oklch(52% .17 42);
+  --ink-l:45%;--ink-c:.14;--tint-a:.14;--solid-l:58%;
+  --shadow:0 1px 2px oklch(25% .03 265/.06),0 8px 24px oklch(25% .03 265/.08);
+  --grid:oklch(25% .03 265/.035);
+}
+[data-density=compact]{--ctl:26px;--pad:12px;--gap:10px;--fs:13px}
+/* hue-driven tones: semantic, methods, scopes */
+.ok{--h:150}.err{--h:22}.warn{--h:80}.info{--h:245}
+.m-get{--h:150}.m-post{--h:75}.m-put{--h:245}.m-patch{--h:300}.m-delete{--h:22}.m-head{--h:200}.m-flow{--h:285}
+.ref-globals{--h:75}.ref-inputs{--h:300}.ref-locals{--h:200}.ref-steps{--h:160}.ref-bad{--h:22}
+.tone,.pill.ok,.pill.err,.pill.warn,.pill.info,.m,.ref{color:oklch(var(--ink-l) var(--ink-c) var(--h));background:oklch(70% .15 var(--h)/var(--tint-a))}
+/* ---------- base ---------- */
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:var(--fs)/1.5 var(--font-ui);background:var(--bg);color:var(--fg);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;font-weight:600}
+h1{font-size:20px;letter-spacing:-.015em;line-height:1.2}h2{font-size:13px;letter-spacing:.01em}h3{font-size:12.5px;font-weight:550}
+h1:focus{outline:none}
+code,.mono,kbd,pre{font-family:var(--font-mono);font-size:.92em}
+code{color:var(--fg-2)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:5px}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-60px;z-index:90;background:var(--accent);color:var(--on-accent);padding:8px 12px;border-radius:var(--r1);font-weight:600}
+.skip:focus{top:8px}
+.ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.muted{color:var(--muted)}
+/* ---------- controls ---------- */
+.btn{position:relative;display:inline-flex;align-items:center;gap:7px;min-height:max(24px,var(--ctl));padding:0 12px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--fg);border-radius:var(--r1);font:inherit;font-weight:500;letter-spacing:.01em;cursor:pointer;white-space:nowrap;transition:background var(--t1),border-color var(--t1),transform var(--t1) var(--ease),box-shadow var(--t2)}
+.btn:hover{background:var(--surface-3)}
+.btn:active{transform:scale(.97)}
+.btn-primary{border-color:transparent;color:var(--on-accent);font-weight:600;background:linear-gradient(180deg,var(--accent-hi),var(--accent-lo));box-shadow:0 0 0 1px oklch(100% 0 0/.18) inset,0 6px 18px -4px var(--accent-glow)}
+.btn-primary:hover{background:linear-gradient(180deg,oklch(85% .13 62),oklch(73% .17 48));box-shadow:0 0 0 1px oklch(100% 0 0/.25) inset,0 8px 26px -4px var(--accent-glow)}
+.btn-ghost{border-color:transparent;background:transparent}
+.btn-ghost:hover{background:var(--hover)}
+.btn-icon{padding:0;width:max(28px,var(--ctl));justify-content:center}
+.btn[aria-pressed=true]{background:var(--surface-3);border-color:var(--border-strong);color:var(--accent-ink)}
+kbd{display:inline-block;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:10.5px;line-height:16px;color:var(--muted);background:var(--surface)}
+.btn-primary kbd{background:oklch(100% 0 0/.22);color:var(--on-accent);border-color:oklch(19% .035 40/.3)}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--r1);min-height:max(24px,var(--ctl));padding:0 10px;transition:border-color var(--t1),box-shadow var(--t2)}
+input:hover,select:hover,textarea:hover{border-color:var(--muted)}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none;border-color:var(--focus);box-shadow:0 0 0 3px var(--accent-glow)}
+input[aria-invalid=true]{border-color:oklch(var(--solid-l) .18 22)}
+label{font-weight:500}
+.field-err{display:flex;gap:5px;align-items:center;font-size:12px;font-weight:500;color:oklch(var(--ink-l) var(--ink-c) 22)}
+.spin{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite;flex:none}
+/* ---------- badges & pills ---------- */
+.m{display:inline-block;min-width:48px;text-align:center;font:600 10.5px/19px var(--font-mono);letter-spacing:.04em;border-radius:5px;padding:0 5px;box-shadow:0 0 0 1px oklch(70% .15 var(--h)/.28) inset}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:550;padding:1px 8px 1px 6px;border-radius:999px;white-space:nowrap;border:1px solid var(--border-strong);line-height:18px}
+.pill.ok,.pill.err,.pill.warn,.pill.info{border-color:oklch(70% .15 var(--h)/.32)}
+.pill .ico{width:13px;height:13px;stroke-width:2.4}
+.pill .spin{width:11px;height:11px}
+.ref{font-family:var(--font-mono);border-radius:4px;box-shadow:0 0 0 2px oklch(70% .15 var(--h)/var(--tint-a));font-weight:500}
+.ref-bad{text-decoration:underline wavy oklch(var(--solid-l) .18 22);text-underline-offset:3px}
+.pin{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--fg);color:var(--bg);font:700 10px var(--font-mono);flex:none;vertical-align:middle;box-shadow:0 0 0 3px var(--bg)}
+[data-notes=off] .pin,[data-notes=off] .notes{display:none}
+/* ---------- shell ---------- */
+.app{display:grid;grid-template-columns:268px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;height:100vh}
+.top{grid-column:1/-1;display:flex;align-items:center;gap:var(--gap);padding:8px var(--pad);border-bottom:1px solid var(--border);background:var(--bg-2);position:relative;z-index:5}
+.logo{display:flex;align-items:center;gap:9px;font:600 14.5px var(--font-ui);letter-spacing:-.02em;margin-right:6px}
+.logo svg{filter:drop-shadow(0 2px 8px var(--accent-glow))}
+.crumbs{font:12px var(--font-mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.crumbs b{color:var(--fg);font-weight:500}
+.palette-btn{flex:1;max-width:440px;margin:0 auto;justify-content:space-between;color:var(--muted);font-weight:400;background:var(--surface)}
+.top-tools{display:flex;align-items:center;gap:4px}
+.env{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-right:4px}
+#validate-btn{min-width:124px;justify-content:center}
+#validate-btn>span{display:flex;gap:7px;align-items:center;animation:morph var(--t2) var(--ease)}
+#validate-btn.is-ok{color:oklch(var(--ink-l) var(--ink-c) 150);border-color:oklch(70% .15 150/.4)}
+#validate-btn.is-err{color:oklch(var(--ink-l) var(--ink-c) 22);border-color:oklch(70% .15 22/.45)}
+.side{grid-row:2;overflow:auto;border-right:1px solid var(--border);background:var(--bg-2);padding:var(--pad) 10px;display:flex;flex-direction:column;gap:16px;position:relative}
+.nav-ind{position:absolute;top:0;left:10px;right:10px;border-radius:var(--r1);background:var(--surface-3);box-shadow:0 0 0 1px var(--border) inset;pointer-events:none;transition:transform var(--t3) var(--spring),height var(--t3) var(--ease),opacity var(--t1);z-index:0;opacity:0}
+.nav-ind::before{content:'';position:absolute;left:-1px;top:7px;bottom:7px;width:3px;border-radius:3px;background:var(--accent);box-shadow:0 0 10px var(--accent-glow)}
+.side h2{display:flex;justify-content:space-between;align-items:center;padding:0 2px;margin-bottom:4px}
+.grp-t{display:flex;align-items:center;gap:4px;border:0;background:none;color:var(--muted);font:600 11px var(--font-ui);text-transform:uppercase;letter-spacing:.07em;cursor:pointer;min-height:24px;padding:0 4px;border-radius:4px}
+.grp-t:hover{color:var(--fg)}
+.grp-t .ico{width:13px;height:13px;transition:transform var(--t2) var(--ease)}
+.grp-t[aria-expanded=false] .ico{transform:rotate(-90deg)}
+.grp-body{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--t3) var(--ease)}
+.grp-body.closed{grid-template-rows:0fr}
+.grp-body>ul{min-height:0;overflow:hidden}
+.side ul{list-style:none;margin:0;padding:0}
+.nav-item{position:relative;z-index:1;display:flex;align-items:center;gap:9px;width:100%;min-height:max(30px,var(--ctl));padding:0 8px;border:0;border-radius:var(--r1);background:none;color:var(--fg-2);font:inherit;text-align:left;cursor:pointer;transition:background var(--t1),color var(--t1)}
+.nav-item:hover{background:var(--hover);color:var(--fg)}
+.nav-item[aria-current=page]{color:var(--fg);font-weight:550;background:transparent}
+.nav-item .end{margin-left:auto;display:flex;gap:4px;align-items:center}
+.nav-item .m{min-width:44px;font-size:9.5px;line-height:17px}
+.proj{justify-content:space-between;border:1px solid var(--border-strong);background:var(--surface);font-weight:550;color:var(--fg)}
+.menu{position:absolute;z-index:30;left:0;right:0;margin-top:6px;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--r2);box-shadow:var(--shadow);padding:4px;animation:pop var(--t2) var(--spring);transform-origin:top center}
+.hist .nav-item{padding:4px 8px}
+.hist small{color:var(--muted);font-size:11px}
+main{grid-row:2;overflow:auto;min-width:0;background:radial-gradient(1200px 400px at 70% -10%,oklch(73% .17 50/.05),transparent 60%),var(--bg)}
+.statusbar{grid-column:1/-1;display:flex;gap:16px;align-items:center;justify-content:space-between;padding:4px var(--pad);border-top:1px solid var(--border);background:var(--bg-2);font-size:12px;color:var(--fg-2)}
+.statusbar .hints{display:flex;gap:14px;color:var(--muted)}
+.live-dot{width:7px;height:7px;border-radius:50%;background:oklch(var(--solid-l) .16 150)}
+.live-dot.busy{background:var(--accent);animation:pulse 1.2s var(--ease) infinite}
+.menu-btn{display:none}
+/* ---------- views ---------- */
+.view{padding:var(--pad) calc(var(--pad) + 6px) 36px;display:flex;flex-direction:column;gap:var(--gap)}
+.view.enter{animation:viewIn var(--t3) var(--ease)}
+.view-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:40px}
+.view-head .actions{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.title-ico{display:grid;place-items:center;width:34px;height:34px;border-radius:var(--r2);background:var(--surface-2);border:1px solid var(--border-strong);color:var(--accent-ink)}
+.path{display:block;font:12px var(--font-mono);color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r3);min-width:0;box-shadow:var(--shadow)}
+.panel-head{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--border);min-height:44px}
+.panel-body{padding:14px}
+.seg{position:relative;display:inline-flex;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r2);padding:3px;gap:2px}
+.seg button{position:relative;z-index:1;border:0;background:none;color:var(--fg-2);font:inherit;font-weight:500;padding:0 12px;min-height:max(24px,calc(var(--ctl) - 6px));border-radius:6px;cursor:pointer;transition:color var(--t1)}
+.seg button:hover,.seg button[aria-pressed=true]{color:var(--fg)}
+.seg-ink{position:absolute;top:3px;bottom:3px;left:0;border-radius:6px;background:var(--surface-3);box-shadow:0 1px 2px oklch(0% 0 0/.2),0 0 0 1px var(--border-strong) inset;transition:transform var(--t3) var(--spring),width var(--t3) var(--ease)}
+[role=tablist].tabs{position:relative;display:flex;gap:2px;border-bottom:1px solid var(--border);padding:0 8px;overflow-x:auto}
+.tabs [role=tab]{border:0;background:none;color:var(--muted);font:inherit;font-weight:500;padding:0 11px;min-height:max(36px,var(--ctl));cursor:pointer;display:flex;gap:6px;align-items:center;border-radius:6px 6px 0 0;transition:color var(--t1),background var(--t1)}
+.tabs [role=tab]:hover{color:var(--fg);background:var(--hover)}
+.tabs [role=tab][aria-selected=true]{color:var(--fg)}
+.tab-ink{position:absolute;bottom:0;left:0;height:2px;border-radius:2px;background:var(--accent);box-shadow:0 0 10px var(--accent-glow);transition:transform var(--t3) var(--spring),width var(--t3) var(--ease)}
+[role=tabpanel]{animation:fadeIn var(--t2) var(--ease)}
+.count{font:10.5px var(--font-mono);background:var(--surface-3);border-radius:999px;padding:0 6px;color:var(--fg-2)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--border);vertical-align:middle}
+tbody tr{transition:background var(--t1)}tbody tr:hover{background:var(--hover)}
+tbody tr:last-child td,tbody tr:last-child th{border-bottom:0}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+td input{width:100%}
+.notes{border:1px dashed var(--border-strong);border-radius:var(--r3);padding:14px 16px;font-size:12.5px;color:var(--fg-2);background:var(--bg-2)}
+.notes h2{display:flex;gap:8px;align-items:center;margin-bottom:10px;color:var(--fg)}
+.notes ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px 22px}
+.notes li{display:flex;gap:9px}
+/* ---------- code / json ---------- */
+.j-key{color:oklch(var(--ink-l) .09 245)}.j-str{color:var(--fg-2)}.j-num{color:oklch(var(--ink-l) .13 300)}.j-kw{color:oklch(var(--ink-l) .13 22)}.j-p{color:var(--muted)}
+.tpl{border-radius:4px;color:oklch(var(--ink-l) var(--ink-c) var(--h));background:oklch(70% .15 var(--h)/var(--tint-a));box-shadow:0 0 0 2px oklch(70% .15 var(--h)/var(--tint-a))}
+.code{list-style:none;margin:0;padding:14px 0;font:12.5px/1.7 var(--font-mono);overflow:auto;counter-reset:ln;max-height:72vh}
+.code li{counter-increment:ln;padding:0 14px 0 0;white-space:pre;display:flex}
+.code li::before{content:counter(ln);width:48px;text-align:right;padding-right:16px;color:var(--muted);flex:none}
+.code li.hl{background:oklch(70% .15 22/.14);box-shadow:inset 3px 0 0 oklch(var(--solid-l) .18 22);animation:flash .9s var(--ease)}
+pre.body{margin:0;padding:12px 14px;background:var(--bg-2);border:1px solid var(--border);border-radius:var(--r2);font-size:12px;line-height:1.65;overflow:auto;white-space:pre-wrap}
+.tplfield{position:relative;flex:1;min-width:0}
+.tplfield input,.tplfield textarea{position:relative;z-index:1;width:100%;background:transparent;color:transparent;caret-color:var(--fg)}
+.tplfield input::selection,.tplfield textarea::selection{background:var(--accent-glow);color:transparent}
+.mirror{position:absolute;inset:0;margin:0;border:1px solid transparent;border-radius:var(--r1);background:var(--surface-2);overflow:hidden;pointer-events:none;white-space:pre;color:var(--fg)}
+.url-mirror{display:flex;align-items:center;padding:0 10px}
+.urlbar .mono,.url-mirror{font-size:13px}
+.body-ed{font:12.5px/1.65 var(--font-mono);padding:10px 12px;white-space:pre;overflow:auto;resize:vertical;min-height:150px;display:block}
+.body-mirror{padding:10px 12px;font:12.5px/1.65 var(--font-mono)}
+/* ---------- workflow ---------- */
+.wf-grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:var(--gap);align-items:start}
+.canvas{background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:18px 18px}
+.pipeline{padding:18px 18px 22px}
+.io{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;margin-bottom:14px}
+.steps{list-style:none;margin:0;padding:0;max-width:800px}
+.step-wrap{display:grid;grid-template-columns:minmax(0,1fr) 210px;animation:rise var(--t3) var(--ease) both}
+.step-wrap:nth-child(3){animation-delay:50ms}.step-wrap:nth-child(5){animation-delay:100ms}.step-wrap:nth-child(7){animation-delay:150ms}
+.connector{position:relative;height:30px;margin-left:31px;width:2px;background-image:linear-gradient(to bottom,var(--border-strong) 55%,transparent 0);background-size:2px 8px;animation:flow 1s linear infinite}
+.connector::after{content:'';position:absolute;left:-3px;top:0;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent-glow);animation:travel 1.8s var(--ease) infinite}
+.step{position:relative;border:1px solid var(--border-strong);border-radius:var(--r3);background:linear-gradient(180deg,var(--surface-2),var(--surface));padding:12px 14px;display:flex;flex-direction:column;gap:9px;cursor:pointer;box-shadow:var(--shadow);transition:border-color var(--t2),box-shadow var(--t2),transform var(--t2) var(--ease)}
+.step:hover{border-color:var(--muted);transform:translateY(-1px)}
+.step.is-selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 10px 34px -8px var(--accent-glow)}
+.step.has-error{border-style:dashed;border-color:oklch(var(--solid-l) .18 22)}
+.step.has-error.is-selected{box-shadow:0 0 0 1px oklch(var(--solid-l) .18 22),0 10px 34px -8px oklch(70% .18 22/.3)}
+.step-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.step-ico{display:grid;place-items:center;width:34px;height:34px;border-radius:var(--r2);flex:none;box-shadow:0 0 0 1px oklch(70% .15 var(--h)/.3) inset}
+.step-n{font:600 10px var(--font-mono);color:var(--muted);letter-spacing:.08em}
+.step-id{border:0;background:none;color:var(--fg);font:600 14px var(--font-mono);padding:0 2px;cursor:pointer;min-height:24px;border-radius:4px;text-align:left}
+.kind{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.row-label{font:500 10px var(--font-mono);color:var(--muted);width:76px;text-transform:uppercase;letter-spacing:.07em}
+.chip{display:inline-flex;align-items:center;gap:6px;font:12px var(--font-mono);border:1px solid var(--border);background:var(--bg-2);border-radius:6px;padding:2px 8px}
+.chip i{font-style:normal;color:var(--muted)}
+.chip.bad{border:1px dashed oklch(var(--solid-l) .18 22);color:oklch(var(--ink-l) var(--ink-c) 22)}
+.flag{display:inline-flex;align-items:center;gap:5px;font:500 12px var(--font-mono);border-radius:6px;padding:2px 8px;border:1px solid oklch(70% .15 var(--h)/.35)}
+.nested{border-left:2px solid var(--border-strong);margin-left:4px;padding:2px 0 2px 12px;font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.loop-col{position:relative}
+.loop-svg{position:absolute;left:0;top:0;width:64px;overflow:visible}
+.loop-svg .lp{fill:none;stroke:oklch(var(--solid-l) .15 80);stroke-width:2;stroke-dasharray:6 6;animation:dash 1.1s linear infinite}
+.loop-svg marker path{fill:oklch(var(--solid-l) .15 80)}
+.loop-label{position:absolute;left:66px;top:50%;translate:0 -50%;font:11.5px/1.55 var(--font-mono);background:var(--surface);border:1px solid oklch(70% .15 80/.45);border-radius:var(--r2);padding:8px 10px;width:138px;box-shadow:var(--shadow);display:grid;gap:2px}
+.loop-label b{display:flex;gap:5px;align-items:center;font-weight:600}
+.loop-label span{display:flex;gap:5px;align-items:center;color:var(--fg-2)}
+.loop-label .ico{width:13px;height:13px}
+.add-step{margin-top:14px}
+.insp{position:sticky;top:0}
+.insp section{padding:14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
+.insp section:last-child{border-bottom:0}
+.bind{display:grid;gap:5px}
+.bind label{font:500 12px var(--font-mono);display:flex;justify-content:space-between}
+.bind label span{font:500 11px var(--font-ui);color:var(--muted)}
+.combo{position:relative}.combo input{width:100%;font-family:var(--font-mono);font-size:12.5px}
+.combo [role=listbox]{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;list-style:none;margin:0;padding:5px;background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--r2);box-shadow:var(--shadow);max-height:250px;overflow:auto;animation:pop var(--t2) var(--spring);transform-origin:top center}
+.combo [role=option]{font:12px var(--font-mono);padding:4px 8px;border-radius:5px;cursor:pointer;min-height:28px;display:flex;align-items:center}
+.combo [role=option]:hover{background:var(--hover)}
+.combo [role=option][aria-selected=true]{background:var(--surface-3);box-shadow:inset 2px 0 0 var(--accent)}
+.combo .grp{font:600 10px var(--font-ui);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:8px 8px 3px}
+.rule{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;font-size:12px}
+.gate{--h:22;display:flex;gap:10px;align-items:center;font-size:13px;border:1px solid oklch(70% .15 var(--h)/.45);background:oklch(70% .15 var(--h)/.07);border-radius:var(--r2);padding:10px 14px;animation:rise var(--t2) var(--ease)}
+.gate.warn{--h:80}
+.gate-ico{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;flex:none}
+/* ---------- request ---------- */
+.urlbar{display:flex;gap:8px;padding:8px;border-radius:var(--r3);background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);align-items:center}
+.urlbar select{font-family:var(--font-mono);font-weight:600;color:oklch(var(--ink-l) var(--ink-c) var(--h))}
+.req-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--gap);align-items:start}
+.resp-meta{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--fg-2)}
+.tree{font:12.5px/1.8 var(--font-mono);padding:12px 14px;margin:0}
+.tree ul{list-style:none;margin:0 0 0 3px;padding-left:20px;border-left:1px solid var(--border)}
+.jv{border:1px dashed transparent;background:none;font:inherit;padding:0 5px;border-radius:5px;cursor:pointer;min-height:24px;transition:border-color var(--t1),background var(--t1)}
+.jv.j-str{color:oklch(var(--ink-l) .12 150)}.jv.j-num{color:oklch(var(--ink-l) .13 300)}
+.jv:hover,.jv[aria-pressed=true]{border-color:var(--accent);background:var(--hover)}
+.extract-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--border);background:var(--bg-2);font-size:12px;min-height:46px}
+.extract-bar.active{animation:fadeIn var(--t2) var(--ease)}
+.empty{padding:30px 16px;text-align:center;color:var(--muted);display:grid;gap:8px;justify-items:center}
+.empty>.ico{width:22px;height:22px}
+.skel{display:grid;gap:10px;padding:16px}
+.skel i{display:block;height:12px;border-radius:6px;background:linear-gradient(90deg,var(--surface-2) 0%,var(--surface-3) 40%,var(--surface-2) 80%);background-size:300% 100%;animation:shimmer 1.1s linear infinite}
+/* ---------- run ---------- */
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--gap)}
+.stat{padding:12px 14px;display:grid;gap:2px}
+.stat-v{font:600 22px/1.15 var(--font-mono);letter-spacing:-.02em}
+.stat-l{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.stat-l .ico{width:13px;height:13px}
+.run-grid{display:grid;grid-template-columns:330px minmax(0,1fr) 300px;gap:var(--gap);align-items:start}
+.timeline{list-style:none;margin:0;padding:10px}
+.tl{position:relative;padding-left:28px}
+.tl::before{content:'';position:absolute;left:11px;top:0;bottom:0;width:2px;background:var(--border-strong)}
+.tl:last-child::before{bottom:auto;height:16px}
+.tl.recovery{margin-left:20px}
+.tl.recovery::before{background:none;border-left:2px dashed oklch(var(--solid-l) .15 80)}
+.tl.enter{animation:branchIn .42s var(--ease) both;overflow:hidden}
+.tl>button{width:100%;text-align:left;border:1px solid transparent;background:none;color:var(--fg);font:inherit;padding:7px 9px;border-radius:var(--r2);cursor:pointer;display:grid;gap:4px;transition:background var(--t1),border-color var(--t1)}
+.tl>button:hover{background:var(--hover)}
+.tl>button[aria-current=true]{border-color:var(--border-strong);background:var(--surface-2)}
+.dot{position:absolute;left:2px;top:10px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--surface);border:2px solid var(--border-strong);z-index:1}
+.dot .ico{width:11px;height:11px;stroke-width:3}
+.st-ok .dot{border-color:oklch(var(--solid-l) .16 150);color:oklch(var(--ink-l) var(--ink-c) 150);background:var(--surface);animation:popIn var(--t3) var(--spring)}
+.st-err .dot{border-color:oklch(var(--solid-l) .18 22);color:oklch(var(--ink-l) var(--ink-c) 22);background:var(--surface);animation:popIn var(--t3) var(--spring)}
+.st-run .dot{border-color:var(--accent);color:var(--accent-ink);animation:pulse 1.2s var(--ease) infinite}
+.st-run .dot .spin{width:10px;height:10px}
+.st-pending .dot{border-style:dashed}
+.st-pending>button{color:var(--muted)}
+.tl-line{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.tl small{color:var(--muted);font-size:11.5px;display:flex;gap:5px;align-items:center}
+.tl small .ico{width:12px;height:12px}
+.tbar{display:flex;align-items:center;gap:8px;font:11px var(--font-mono);color:var(--muted)}
+.tbar span{flex:1;height:4px;border-radius:4px;background:var(--surface-3);overflow:hidden}
+.tbar i{display:block;height:100%;width:calc(var(--v)/var(--max)*100%);border-radius:4px;background:oklch(var(--solid-l) .15 var(--h));transform-origin:left;animation:grow .5s var(--ease) both}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;font:12px var(--font-mono);margin:0}
+.kv dt{color:var(--muted)}.kv dd{margin:0;word-break:break-all}
+.masked{display:inline-flex;gap:5px;align-items:center;color:var(--fg-2)}
+.masked .ico{width:12px;height:12px}
+.scrub{display:grid;gap:6px}
+.scrub input{padding:0;width:100%;accent-color:var(--accent);background:none;border:0}
+.diff{font:600 9.5px var(--font-ui);text-transform:uppercase;letter-spacing:.07em;border-radius:4px;padding:1px 5px;margin-left:6px;animation:popIn var(--t3) var(--spring);display:inline-block}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+.detail-grid{display:grid;gap:16px;animation:fadeIn var(--t2) var(--ease)}
+.req-line{display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--bg-2);border:1px solid var(--border);border-radius:var(--r2);min-width:0}
+.req-line code{color:var(--fg);overflow-wrap:anywhere}
+/* ---------- globals / problems / welcome ---------- */
+.secret-cell{display:flex;gap:6px;align-items:center}
+.inherit{color:var(--muted);font-style:italic;font-size:12px}
+.filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.welcome{max-width:1020px;margin:8px auto;display:grid;gap:22px;width:100%}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:28px;align-items:center;padding:36px;border-radius:20px;border:1px solid var(--border);background:radial-gradient(520px 300px at 82% 35%,oklch(73% .17 50/.13),transparent 70%),linear-gradient(180deg,var(--surface),var(--bg-2));box-shadow:var(--shadow);overflow:hidden}
+.hero h1{font-size:clamp(28px,3.3vw,40px);letter-spacing:-.025em;line-height:1.08;margin:12px 0;text-wrap:balance}
+.hero p{color:var(--fg-2);max-width:46ch;margin:0 0 22px;font-size:14.5px;text-wrap:pretty}
+.eyebrow{display:inline-flex;gap:6px;align-items:center;font:500 11px var(--font-mono);text-transform:uppercase;letter-spacing:.08em;color:var(--accent-ink)}
+.welcome-cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.chain-svg{width:100%;height:auto;display:block}
+.chain-svg .edge{fill:none;stroke:var(--muted);stroke-width:1.6;stroke-dasharray:5 6;animation:dash 1.2s linear infinite}
+.chain-svg .edge-rec{stroke:oklch(var(--solid-l) .15 80)}
+.chain-svg .node{fill:var(--surface-2);stroke:var(--border-strong)}
+.chain-svg .node-hi{stroke:var(--accent);filter:drop-shadow(0 6px 16px var(--accent-glow))}
+.chain-svg text{font-family:var(--font-mono);fill:var(--fg)}
+.chain-svg .t-mut{fill:var(--muted)}
+.chain-svg .mb{fill:oklch(70% .15 var(--h)/.18)}.chain-svg .mt{fill:oklch(var(--ink-l) var(--ink-c) var(--h))}
+.chain-svg .packet{fill:var(--accent);filter:drop-shadow(0 0 6px var(--accent-glow))}
+.anatomy{font:12.5px/1.75 var(--font-mono);margin:0;white-space:pre;overflow:auto;color:var(--fg-2)}
+.anatomy b{color:var(--fg);font-weight:500}
+/* ---------- palette & toasts ---------- */
+dialog{border:1px solid var(--border-strong);border-radius:16px;padding:0;width:min(580px,92vw);background:var(--surface-2);color:var(--fg);box-shadow:0 30px 80px oklch(0% 0 0/.45);margin-top:14vh}
+dialog[open]{animation:palIn var(--t2) var(--spring)}
+dialog::backdrop{background:oklch(12% .01 265/.5);backdrop-filter:blur(6px);animation:fadeIn var(--t2) var(--ease)}
+.pal-in{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border)}
+.pal-in input{flex:1;border:0;font-size:15px;background:transparent;padding:0}
+.pal-in input:focus-visible{box-shadow:none}
+#pal-list{list-style:none;margin:0;padding:6px;max-height:360px;overflow:auto}
+#pal-list li{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:var(--r2);cursor:pointer;min-height:34px;color:var(--fg-2)}
+#pal-list li .ico{color:var(--muted)}
+#pal-list li[aria-selected=true]{background:var(--surface-3);color:var(--fg);box-shadow:inset 2px 0 0 var(--accent)}
+#pal-list li[aria-selected=true] .ico{color:var(--accent-ink)}
+#pal-list li small{margin-left:auto;color:var(--muted);font:11px var(--font-mono)}
+.pal-foot{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted)}
+.toasts{position:fixed;right:18px;bottom:44px;display:grid;gap:8px;z-index:80;pointer-events:none}
+.toast{display:flex;gap:10px;align-items:center;min-width:240px;max-width:360px;padding:10px 14px;border-radius:var(--r2);background:var(--surface-2);border:1px solid var(--border-strong);box-shadow:var(--shadow);font-size:12.5px;animation:toastIn var(--t3) var(--spring)}
+.toast.out{animation:toastOut var(--t2) var(--ease) forwards}
+.toast-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:7px;flex:none}
+.toast b{display:block;font-weight:600}.toast span{color:var(--fg-2)}
+/* ---------- keyframes ---------- */
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}}
+@keyframes fadeIn{from{opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+@keyframes pop{from{opacity:0;transform:scale(.96) translateY(-4px)}}
+@keyframes palIn{from{opacity:0;transform:scale(.96) translateY(-8px)}}
+@keyframes popIn{0%{transform:scale(.6)}100%{transform:scale(1)}}
+@keyframes morph{from{opacity:0;transform:translateY(4px)}}
+@keyframes flow{to{background-position:0 16px}}
+@keyframes travel{0%{top:0;opacity:0}20%{opacity:1}80%{opacity:1}100%{top:22px;opacity:0}}
+@keyframes dash{to{stroke-dashoffset:-24}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 var(--accent-glow)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes branchIn{from{opacity:0;transform:translateX(-10px);max-height:0}to{max-height:160px}}
+@keyframes grow{from{transform:scaleX(0)}}
+@keyframes shimmer{to{background-position:-300% 0}}
+@keyframes flash{0%{background:oklch(70% .15 22/.35)}}
+@keyframes toastIn{from{opacity:0;transform:translateY(12px) scale(.96)}}
+@keyframes toastOut{to{opacity:0;transform:translateY(6px) scale(.98)}}
+@keyframes packet{to{offset-distance:100%}}
+/* reduced motion: top-bar toggle, defaulting to the OS preference */
+[data-motion=reduce] *,[data-motion=reduce] *::before,[data-motion=reduce] *::after,[data-motion=reduce] ::backdrop{animation:none!important;transition-property:opacity!important;transition-duration:.12s!important}
+[data-motion=reduce] .spin{border-right-color:currentColor;opacity:.55}
+[data-motion=reduce] .connector::after,[data-motion=reduce] .chain-svg .packet{display:none}
+/* ---------- responsive ---------- */
+@media (max-width:1320px){.run-grid{grid-template-columns:310px minmax(0,1fr)}.scope-col{grid-column:1/-1}.req-grid{grid-template-columns:1fr}}
+@media (max-width:1120px){.wf-grid{grid-template-columns:1fr}.insp{position:static}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.hero{grid-template-columns:1fr}}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr}.menu-btn{display:inline-flex}
+  .side{position:fixed;inset:49px auto 0 0;width:284px;z-index:40;transform:translateX(-100%);transition:transform var(--t3) var(--ease);box-shadow:8px 0 30px oklch(0% 0 0/.35)}
+  .side:not(.open){visibility:hidden}.side.open{transform:none}.crumbs,.env span,.statusbar .hints,.palette-btn kbd{display:none}
+  .run-grid,.two{grid-template-columns:1fr}.step-wrap{grid-template-columns:minmax(0,1fr) 176px}.loop-label{width:108px}
+}
+@media (max-width:600px){.palette-btn .lbl{display:none}.palette-btn{flex:none}.step-wrap{grid-template-columns:1fr}.loop-svg{display:none}.loop-label{position:static;translate:none;width:auto;margin:8px 0 0 24px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{padding:22px}.top-tools #density-btn,.top-tools .env,.logo span{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs><linearGradient id="g-ember" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="oklch(82% .14 65)"/><stop offset="1" stop-color="oklch(62% .2 38)"/></linearGradient></defs>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9.5v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-motion" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.8l-10-6.5A1 1 0 0 0 7 5.5z"/></symbol>
+  <symbol id="i-jump" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-6h8v6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7z"/></symbol>
+  <symbol id="i-req" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/><circle cx="5.5" cy="18.5" r="1.5"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/><path d="M6.5 9v3.5a2.5 2.5 0 0 0 2.5 2.5h5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to main content</a>
+<div class="app">
+<header class="top" role="banner" data-od-id="top-bar">
+  <button class="btn btn-ghost btn-icon menu-btn" id="menu-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="side"><svg class="ico"><use href="#i-rows"/></svg></button>
+  <div class="logo" data-od-id="logo">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="url(#g-ember)"/><circle cx="8" cy="8.5" r="2.6" fill="oklch(19% .035 40)"/><circle cx="18" cy="17.5" r="2.6" fill="oklch(19% .035 40)"/><path d="M10.6 8.8c3.8.3 6 2.2 6.9 5.6" fill="none" stroke="oklch(19% .035 40)" stroke-width="2" stroke-linecap="round"/><path d="M15.4 17.6c-3.8-.3-6-2.2-6.9-5.6" fill="none" stroke="oklch(19% .035 40)" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 3"/></svg>
+    <span>auto-post</span></div>
+  <div class="crumbs" id="crumbs" aria-label="Current file">examples/basic</div>
+  <button class="btn palette-btn" id="palette-btn" data-od-id="palette-trigger" aria-keyshortcuts="Control+K"><span style="display:flex;gap:8px;align-items:center"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search files, run commands…</span></span><kbd>Ctrl K</kbd></button>
+  <div class="top-tools">
+    <label class="env" for="env-select"><span>Env</span>
+      <select id="env-select" data-od-id="env-select"><option>local</option><option>staging</option><option>production</option></select></label>
+    <button class="btn" id="validate-btn" data-od-id="validate-btn" aria-describedby="validate-desc"><span>Validate</span></button>
+    <span class="sr-only" id="validate-desc">Validates every file in the project. Opens the Problems panel when issues are found.</span>
+    <span class="pin" aria-hidden="true">3</span>
+    <button class="btn btn-ghost btn-icon" id="theme-btn" aria-pressed="false" aria-label="Light theme" title="Light theme"><svg class="ico"><use href="#i-sun"/></svg></button>
+    <button class="btn btn-ghost btn-icon" id="density-btn" aria-pressed="false" aria-label="Compact density" title="Compact density"><svg class="ico"><use href="#i-rows"/></svg></button>
+    <button class="btn btn-ghost btn-icon" id="motion-btn" aria-pressed="false" aria-label="Reduce motion" title="Reduce motion" data-od-id="reduce-motion-toggle"><svg class="ico"><use href="#i-motion"/></svg></button>
+    <button class="btn btn-ghost" id="notes-btn" aria-pressed="true"><svg class="ico"><use href="#i-note"/></svg>Notes</button>
+  </div>
+</header>
+
+<nav class="side" id="side" aria-label="Project" data-od-id="sidebar">
+  <div class="nav-ind" id="nav-ind" aria-hidden="true"></div>
+  <div style="position:relative;z-index:3">
+    <button class="nav-item proj" id="proj-btn" aria-haspopup="true" aria-expanded="false" aria-controls="proj-menu" data-od-id="project-switcher">
+      <span style="display:flex;gap:9px;align-items:center"><svg class="ico"><use href="#i-folder"/></svg><span class="mono">examples/basic</span></span><svg class="ico"><use href="#i-down"/></svg></button>
+    <div class="menu" id="proj-menu" hidden>
+      <button class="nav-item" aria-current="true" data-go="workflow"><svg class="ico"><use href="#i-check"/></svg><span class="mono">examples/basic</span></button>
+      <button class="nav-item" data-go="welcome"><svg class="ico"><use href="#i-folder"/></svg>Open project folder…</button>
+      <button class="nav-item" data-go="welcome"><svg class="ico"><use href="#i-file"/></svg>Welcome screen</button>
+    </div>
+  </div>
+  <div class="grp">
+    <h2><button class="grp-t" id="h-req" aria-expanded="true" aria-controls="g-req"><svg class="ico"><use href="#i-down"/></svg>Requests</button><span class="pin" aria-hidden="true">2</span></h2>
+    <div class="grp-body" id="g-req"><ul aria-labelledby="h-req" data-od-id="tree-requests">
+      <li><button class="nav-item" data-go="request" data-req="login"><span class="m m-post">POST</span><span class="mono">login</span></button></li>
+      <li><button class="nav-item" data-go="request" data-req="get_profile"><span class="m m-get">GET</span><span class="mono">get_profile</span></button></li>
+      <li><button class="nav-item" data-go="request" data-req="refresh"><span class="m m-post">POST</span><span class="mono">refresh</span></button></li>
+    </ul></div>
+  </div>
+  <div class="grp">
+    <h2><button class="grp-t" id="h-wf" aria-expanded="true" aria-controls="g-wf"><svg class="ico"><use href="#i-down"/></svg>Workflows</button></h2>
+    <div class="grp-body" id="g-wf"><ul aria-labelledby="h-wf" data-od-id="tree-workflows">
+      <li><button class="nav-item" data-go="workflow" data-wf="login"><span class="m m-flow">FLOW</span><span class="mono">login</span><span class="end muted" id="wfc-login">1 step</span></button></li>
+      <li><button class="nav-item" data-go="workflow" data-wf="profile"><span class="m m-flow">FLOW</span><span class="mono">profile</span><span class="end" id="wfc-profile"></span></button></li>
+    </ul></div>
+  </div>
+  <div class="grp">
+    <h2><button class="grp-t" id="h-proj" aria-expanded="true" aria-controls="g-proj"><svg class="ico"><use href="#i-down"/></svg>Project</button></h2>
+    <div class="grp-body" id="g-proj"><ul aria-labelledby="h-proj">
+      <li><button class="nav-item" data-go="globals" data-od-id="nav-globals"><svg class="ico"><use href="#i-globe"/></svg>Globals &amp; environments</button></li>
+      <li><button class="nav-item" data-go="problems" data-od-id="nav-problems"><svg class="ico"><use href="#i-alert"/></svg>Problems<span class="end" id="nav-prob-count"></span></button></li>
+    </ul></div>
+  </div>
+  <div class="grp hist">
+    <h2><button class="grp-t" id="h-runs" aria-expanded="true" aria-controls="g-runs"><svg class="ico"><use href="#i-down"/></svg>Run history</button></h2>
+    <div class="grp-body" id="g-runs"><ul aria-labelledby="h-runs" data-od-id="run-history">
+      <li><button class="nav-item" data-go="run"><span class="pill ok"><svg class="ico"><use href="#i-check"/></svg>Passed</span><span><span class="mono">#42 profile</span><br><small>recovered 1× · 2 min ago</small></span></button></li>
+      <li><button class="nav-item" data-go="run" data-run-old><span class="pill err"><svg class="ico"><use href="#i-x"/></svg>Failed</span><span><span class="mono">#41 profile</span><br><small>401 on me · 1 h ago</small></span></button></li>
+      <li><button class="nav-item" data-go="run" data-run-old><span class="pill ok"><svg class="ico"><use href="#i-check"/></svg>Passed</span><span><span class="mono">#40 login</span><br><small>yesterday</small></span></button></li>
+    </ul></div>
+  </div>
+</nav>
+
+<main id="main" tabindex="-1">
+<!-- WELCOME -->
+<section class="view" data-view="welcome" aria-labelledby="h1-welcome" hidden data-od-id="view-welcome">
+  <div class="welcome">
+    <div class="hero" data-od-id="welcome-hero">
+      <div>
+        <span class="eyebrow"><svg class="ico"><use href="#i-bolt"/></svg>HTTP workflows as JSON</span>
+        <h1 id="h1-welcome" tabindex="-1">Chain requests. Recover from failure. Automatically.</h1>
+        <p>Open a folder of plain JSON files. Requests describe one call; workflows chain them, pass values between steps and re-login when a token expires.</p>
+        <div class="welcome-cta">
+          <button class="btn btn-primary" data-od-id="cta-open-folder" id="open-folder"><svg class="ico"><use href="#i-folder"/></svg>Open project folder… <kbd>Ctrl O</kbd></button>
+          <button class="btn btn-ghost" data-go="workflow" data-wf="profile" data-od-id="cta-example">Start from <span class="mono">examples/basic</span><svg class="ico"><use href="#i-jump"/></svg></button>
+          <span class="pin" aria-hidden="true">1</span>
+        </div>
+      </div>
+      <svg class="chain-svg" viewBox="0 0 440 284" role="img" aria-label="Diagram: POST login, then GET me which recovers from a 401 by logging in again, then POST refresh" data-od-id="hero-chain">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:oklch(var(--solid-l) .15 80)"/></marker></defs>
+        <path class="edge" d="M110 92 C 120 130, 170 144, 200 144"/>
+        <path class="edge" d="M300 170 C 300 200, 270 206, 240 216"/>
+        <path class="edge edge-rec" d="M290 118 C 290 70, 220 40, 178 56" marker-end="url(#arr)"/>
+        <g><rect class="node" x="14" y="40" width="160" height="52" rx="11"/><rect class="mb m-post" x="26" y="57" width="42" height="18" rx="5"/><text class="mt m-post" x="47" y="70" font-size="10" text-anchor="middle">POST</text><text x="78" y="70" font-size="12">/auth/login</text></g>
+        <g><rect class="node node-hi" x="200" y="118" width="160" height="52" rx="11"/><rect class="mb m-get" x="212" y="135" width="42" height="18" rx="5"/><text class="mt m-get" x="233" y="148" font-size="10" text-anchor="middle">GET</text><text x="264" y="148" font-size="12">/me</text>
+          <rect class="mb err" x="300" y="134" width="48" height="20" rx="10"/><text class="mt err" x="324" y="148" font-size="10" text-anchor="middle">401</text></g>
+        <g><rect class="node" x="80" y="196" width="160" height="52" rx="11"/><rect class="mb m-post" x="92" y="213" width="42" height="18" rx="5"/><text class="mt m-post" x="113" y="226" font-size="10" text-anchor="middle">POST</text><text x="144" y="226" font-size="12">/auth/refresh</text></g>
+        <text x="216" y="30" font-size="10.5" class="t-mut">on 401 → login → retry ×1</text>
+        <text x="14" y="274" font-size="10.5" class="t-mut">globals.token  rev 1 → rev 2 → rev 3</text>
+        <circle class="packet" r="4" style="offset-path:path('M110 92 C 120 130, 170 144, 200 144');animation:packet 2.4s cubic-bezier(.45,0,.2,1) infinite"/>
+        <circle class="packet" r="4" style="offset-path:path('M300 170 C 300 200, 270 206, 240 216');animation:packet 2.4s 1.2s cubic-bezier(.45,0,.2,1) infinite"/>
+      </svg>
+    </div>
+    <div class="two">
+      <div class="panel"><div class="panel-head"><h2>Project anatomy</h2></div>
+<pre class="anatomy panel-body" aria-label="Folder structure"><b>my-api/</b>
+├── <b>globals.json</b>        shared values: base_url, token…
+├── <b>requests/</b>
+│   ├── login.json      one HTTP call + inputs/outputs
+│   └── get_profile.json
+└── <b>workflows/</b>
+    └── profile.json    steps, bindings, on_status</pre></div>
+      <div class="panel"><div class="panel-head"><h2>Recent projects</h2></div>
+        <div class="empty"><svg class="ico"><use href="#i-clock"/></svg><span>No recent projects yet. Projects you open will appear here.</span></div></div>
+    </div>
+    <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — first run</h2><ol>
+      <li><span class="pin">1</span><span>One primary action (open a folder) in the ember accent; the example is a ghost button. The headline states the product's differentiator, not a slogan.</span></li>
+      <li><span class="pin">2</span><span>The hero diagram is the real <code>examples/basic</code> chain, including the 401 recovery edge. Moving packets stop under Reduce motion; the static diagram still tells the story and has a text alternative.</span></li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- REQUEST -->
+<section class="view" data-view="request" aria-labelledby="h1-request" hidden data-od-id="view-request">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-req"/></svg></span>
+    <div><h1 id="h1-request" tabindex="-1" class="mono">get_profile</h1><span class="path" id="req-path">requests/get_profile.json</span></div>
+    <div class="actions"><button class="btn" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button></div>
+  </div>
+  <form class="urlbar" id="urlbar" data-od-id="url-bar">
+    <label class="sr-only" for="req-method">Method</label>
+    <select id="req-method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option></select>
+    <label class="sr-only" for="req-url">URL</label>
+    <div class="tplfield"><div class="mirror url-mirror mono" id="url-mirror" aria-hidden="true"><span></span></div><input id="req-url" class="mono" spellcheck="false" autocomplete="off"></div>
+    <button class="btn btn-primary" type="submit" data-od-id="send-btn" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-send"/></svg>Send <kbd>Ctrl ↵</kbd></button>
+    <span class="pin" aria-hidden="true">1</span>
+  </form>
+  <div class="req-grid">
+    <div class="panel" data-od-id="request-config">
+      <div class="tabs" role="tablist" aria-label="Request parts" data-tabs="req">
+        <button role="tab" id="t-params" aria-controls="p-params">Params</button>
+        <button role="tab" id="t-headers" aria-controls="p-headers">Headers <span class="count" id="c-headers"></span></button>
+        <button role="tab" id="t-body" aria-controls="p-body">Body</button>
+        <button role="tab" id="t-inputs" aria-controls="p-inputs">Inputs <span class="count" id="c-inputs"></span></button>
+        <button role="tab" id="t-outputs" aria-controls="p-outputs">Outputs <span class="count" id="c-outputs"></span></button>
+      </div>
+      <div role="tabpanel" id="p-params" aria-labelledby="t-params" tabindex="0"><div class="empty"><span>No query parameters.</span><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>Add parameter</button></div></div>
+      <div role="tabpanel" id="p-headers" aria-labelledby="t-headers" tabindex="0"></div>
+      <div role="tabpanel" id="p-body" aria-labelledby="t-body" tabindex="0"></div>
+      <div role="tabpanel" id="p-inputs" aria-labelledby="t-inputs" tabindex="0"></div>
+      <div role="tabpanel" id="p-outputs" aria-labelledby="t-outputs" tabindex="0"></div>
+    </div>
+    <div class="panel" data-od-id="response-panel" aria-labelledby="h-resp" aria-busy="false" id="resp-panel">
+      <div class="panel-head"><h2 id="h-resp">Response</h2><div class="resp-meta" id="resp-meta" style="margin-left:auto"></div></div>
+      <div id="resp-body"></div>
+    </div>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — request editor</h2><ol>
+    <li><span class="pin">1</span><span>Ctrl+Enter sends from anywhere. While sending, the response shows a shimmer skeleton (static under Reduce motion) and a toast confirms the result; the status bar announces it to screen readers.</span></li>
+    <li><span class="pin">2</span><span>Methods get their own hue (GET green, POST amber, PUT blue, PATCH violet, DELETE red, HEAD cyan) but always keep the text label, so they stay readable in grayscale and for color-blind users.</span></li>
+    <li><span class="pin">3</span><span>Every JSON value in the response is a button. Activating it proposes an extractor with its <code>$.path</code>.</span></li>
+    <li><span class="pin">4</span><span><code>{{inputs.*}}</code> tokens render as violet pills inside the URL, headers and body. The real field stays a plain input, so screen readers and copy/paste get the raw text.</span></li>
+  </ol></aside>
+</section>
+
+<!-- WORKFLOW -->
+<section class="view" data-view="workflow" aria-labelledby="h1-workflow" data-od-id="view-workflow">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-flow"/></svg></span>
+    <div><h1 id="h1-workflow" tabindex="-1" class="mono">profile</h1><span class="path" id="wf-path">workflows/profile.json</span></div>
+    <div class="seg" role="group" aria-label="Editor mode" data-od-id="mode-toggle"><span class="seg-ink" aria-hidden="true"></span>
+      <button aria-pressed="true" data-mode="visual">Visual</button><button aria-pressed="false" data-mode="json">JSON</button>
+    </div>
+    <div class="actions">
+      <button class="btn" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button>
+      <button class="btn btn-primary" id="run-wf" data-od-id="run-workflow-btn" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-play"/></svg>Run workflow <kbd>Ctrl ↵</kbd></button>
+    </div>
+  </div>
+  <div class="gate" id="gate" role="alert" hidden></div>
+  <div class="wf-grid">
+    <div class="panel canvas">
+      <div class="pipeline" id="pipeline" data-od-id="step-pipeline"></div>
+      <ol class="code" id="wf-json" aria-label="Workflow JSON" tabindex="0" hidden></ol>
+    </div>
+    <aside class="panel insp" id="inspector" aria-labelledby="h-insp" data-od-id="step-inspector"></aside>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — workflow builder</h2><ol>
+    <li><span class="pin">4</span><span>The recovery loop is a curved, animated, amber dashed path <em>and</em> a text label (“on 401 → run login → retry ×1”). The inspector exposes the same rule as form fields. Amber is reserved for recovery and warnings.</span></li>
+    <li><span class="pin">5</span><span>Bindings read in data-flow order (<code>globals.token → token</code>). Scopes have fixed hues: globals amber, inputs violet, locals cyan, steps teal — always with the scope name as text.</span></li>
+    <li><span class="pin">6</span><span>Bindings use an ARIA 1.2 combobox grouped by scope. Only scopes visible at that position are offered — <code>me</code> can read <code>steps.session</code>, never a later step.</span></li>
+    <li><span class="pin">7</span><span>Errors are red dashed borders + ✕ icon + message. Run is blocked with an explanation and a link, not a silent disabled button. Fix both <code>rotate</code> bindings to unblock it.</span></li>
+    <li><span class="pin">8</span><span>Motion explains flow: connectors stream top to bottom and cards rise in order (150–300 ms, ease-out). Selection uses the ember glow — the accent's only decorative use.</span></li>
+  </ol></aside>
+</section>
+
+<!-- RUN -->
+<section class="view" data-view="run" aria-labelledby="h1-run" hidden data-od-id="view-run">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-play"/></svg></span>
+    <div><h1 id="h1-run" tabindex="-1">Run <span class="mono">#42 · profile</span></h1><span class="path">14:02:11 · env local · saved version</span></div>
+    <span class="pill ok" id="run-pill"><svg class="ico"><use href="#i-check"/></svg>Passed · recovered 1×</span>
+    <div class="actions"><button class="btn btn-primary" id="rerun" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-loop"/></svg>Re-run <kbd>Ctrl ↵</kbd></button></div>
+  </div>
+  <div class="stats" data-od-id="run-counters">
+    <div class="panel stat"><span class="stat-v" data-stat="sent">5</span><span class="stat-l"><svg class="ico"><use href="#i-send"/></svg>Requests sent</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="ok">4</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 150)"><use href="#i-check"/></svg>2xx responses</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="err">1</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 22)"><use href="#i-x"/></svg>4xx responses</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="rec">1</span><span class="stat-l"><svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 80)"><use href="#i-loop"/></svg>Recoveries</span></div>
+    <div class="panel stat"><span class="stat-v" data-stat="ms">522</span><span class="stat-l"><svg class="ico"><use href="#i-clock"/></svg>ms elapsed</span></div>
+  </div>
+  <div class="run-grid">
+    <div style="display:grid;gap:var(--gap)">
+      <div class="panel" data-od-id="run-timeline"><div class="panel-head"><h2 id="h-tl">Timeline</h2><span class="pin" aria-hidden="true">1</span></div>
+        <ol class="timeline" id="timeline" aria-labelledby="h-tl"></ol></div>
+      <div class="panel" data-od-id="run-outputs"><div class="panel-head"><h2>Final outputs</h2><button class="btn btn-ghost" style="margin-left:auto" id="copy-out"><svg class="ico"><use href="#i-copy"/></svg><span>Copy JSON</span></button></div>
+        <div class="panel-body"><pre class="body" id="outputs"></pre></div></div>
+    </div>
+    <div class="panel" data-od-id="run-step-detail" aria-labelledby="h-detail">
+      <div class="panel-head"><h2 id="h-detail">Step detail</h2><span class="pin" aria-hidden="true">2</span></div>
+      <div class="panel-body" id="detail"></div>
+    </div>
+    <aside class="panel scope-col" aria-labelledby="h-scope" data-od-id="scope-inspector">
+      <div class="panel-head"><h2 id="h-scope">Scope inspector</h2><span class="pin" aria-hidden="true">3</span></div>
+      <div class="panel-body" style="display:grid;gap:14px">
+        <div class="scrub"><label for="scrub">Point in time</label><input type="range" id="scrub" min="1" max="5" value="2"><span class="muted" id="scrub-label" style="font-size:12px"></span></div>
+        <div id="scope"></div>
+      </div>
+    </aside>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — run view</h2><ol>
+    <li><span class="pin">1</span><span>Each step moves pending (dashed) → running (pulsing ring + spinner + “Running” text) → passed ✓ / failed ✕. The recovery branch slides in under the 401 only when it happens, on an amber dashed rail.</span></li>
+    <li><span class="pin">2</span><span>Authorization, Cookie and secret globals print as <code>***</code> with a lock icon everywhere. Response-time bars share one scale (the slowest step), so lengths are comparable.</span></li>
+    <li><span class="pin">3</span><span>The time scrubber is a native range input (arrow keys, aria-valuetext). Token changes show as revisions (rev 1 → 2 → 3) without exposing the value.</span></li>
+    <li><span class="pin">4</span><span>Counters tick up as responses arrive. Every step is announced once through the polite aria-live status bar; toasts are visual-only (aria-hidden), so nothing is read twice.</span></li>
+  </ol></aside>
+</section>
+
+<!-- GLOBALS -->
+<section class="view" data-view="globals" aria-labelledby="h1-globals" hidden data-od-id="view-globals">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-globe"/></svg></span>
+    <div><h1 id="h1-globals" tabindex="-1">Globals &amp; environments</h1><span class="path">globals.json</span></div>
+    <div class="actions"><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>Add variable</button><button class="btn btn-primary" data-save><svg class="ico"><use href="#i-save"/></svg>Save <kbd>Ctrl S</kbd></button></div>
+  </div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="globals-table">
+      <caption class="sr-only">Global variables with per-environment overrides</caption>
+      <thead><tr><th scope="col">Key</th><th scope="col">Base value</th><th scope="col">staging</th><th scope="col">production</th><th scope="col">Secret</th><th scope="col">Written by</th></tr></thead>
+      <tbody id="globals-body"></tbody>
+    </table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — globals</h2><ol>
+    <li><span class="pin">1</span><span>Empty override cells say “inherits base” in text, so an absent value is never confused with an empty string.</span></li>
+    <li><span class="pin">2</span><span>Secret is a real checkbox; reveal is a separate toggle button with aria-pressed and a specific label (“Reveal password”).</span></li>
+    <li><span class="pin">3</span><span>“Written by” surfaces which steps mutate a global via <code>set_global</code>, making shared state traceable.</span></li>
+  </ol></aside>
+</section>
+
+<!-- PROBLEMS -->
+<section class="view" data-view="problems" aria-labelledby="h1-problems" hidden data-od-id="view-problems">
+  <div class="view-head">
+    <span class="title-ico" aria-hidden="true"><svg class="ico"><use href="#i-alert"/></svg></span>
+    <div><h1 id="h1-problems" tabindex="-1">Problems</h1><span class="path" id="prob-summary"></span></div>
+    <div class="actions"><button class="btn btn-primary" id="revalidate"><svg class="ico"><use href="#i-loop"/></svg>Validate project</button></div>
+  </div>
+  <div class="filters" role="group" aria-label="Checks" id="checks" data-od-id="validation-checks"></div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="problems-table"><caption class="sr-only">Validation problems</caption>
+      <thead><tr><th scope="col">Severity</th><th scope="col">Problem</th><th scope="col">Location</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+      <tbody id="prob-body"></tbody></table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — problems</h2><ol>
+    <li><span class="pin">1</span><span>Every check is listed, including passing ones, so “0 cycles” is visible confirmation rather than silence.</span></li>
+    <li><span class="pin">2</span><span>Jump to opens the JSON view, flashes the offending line and moves focus there. Locations use <code>file:line:col</code>; the bad reference carries a wavy underline as well as the red tint.</span></li>
+  </ol></aside>
+</section>
+</main>
+
+<footer class="statusbar" role="contentinfo">
+  <div style="display:flex;align-items:center;gap:8px"><span class="live-dot" id="live-dot" aria-hidden="true"></span><div role="status" aria-live="polite" id="live" data-od-id="live-region">Ready.</div></div>
+  <div class="hints" aria-hidden="true"><span><kbd>Ctrl K</kbd> Palette</span><span><kbd>Ctrl ↵</kbd> Send / Run</span><span><kbd>Ctrl S</kbd> Save</span><span><kbd>Esc</kbd> Close</span></div>
+</footer>
+</div>
+<div class="toasts" id="toasts" aria-hidden="true"></div>
+
+<dialog id="palette" aria-label="Command palette" data-od-id="command-palette">
+  <div class="pal-in"><svg class="ico"><use href="#i-search"/></svg>
+    <input id="pal-input" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search files and commands" placeholder="Type a file, command or step…"><kbd>Esc</kbd></div>
+  <ul id="pal-list" role="listbox" aria-label="Results"></ul>
+  <div class="pal-foot" aria-hidden="true"><span><kbd>↑</kbd> <kbd>↓</kbd> Move</span><span><kbd>↵</kbd> Run</span><span><kbd>Esc</kbd> Close</span></div>
+</dialog>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const icon=n=>`<svg class="ico"><use href="#i-${n}"/></svg>`;
+const root=document.documentElement;
+const reduced=()=>root.dataset.motion==='reduce';
+const wait=ms=>reduced()?0:ms;
+const live=$('#live');
+function announce(m){live.textContent='';setTimeout(()=>live.textContent=m,30)}
+const TOAST_ICO={ok:'check',err:'x',warn:'alert',info:'info'};
+function toast(kind,title,detail=''){
+  const t=document.createElement('div');t.className='toast';
+  t.innerHTML=`<span class="toast-ico tone ${kind}">${icon(TOAST_ICO[kind])}</span><div><b>${esc(title)}</b>${detail?`<span>${esc(detail)}</span>`:''}</div>`;
+  $('#toasts').append(t);setTimeout(()=>{t.classList.add('out');setTimeout(()=>t.remove(),wait(220))},3200);
+}
+const mBadge=m=>`<span class="m m-${m.toLowerCase()}">${m}</span>`;
+const SCOPES=['globals','locals','inputs','steps'];
+const scopeOf=r=>SCOPES.includes(r.split('.')[0])?r.split('.')[0]:'bad';
+const tpl=s=>esc(s).replace(/\{\{\s*([\w.*]+)\s*\}\}/g,(m,r)=>`<span class="tpl ref-${scopeOf(r)}">{{${r}}}</span>`);
+
+/* ---------- domain data (examples/basic) ---------- */
+const GLOBALS={
+  base_url:{base:'https://api.example.com',staging:'https://staging.api.example.com',production:null,secret:false,by:''},
+  username:{base:'demo',staging:null,production:null,secret:false,by:''},
+  password:{base:'demo-password',staging:null,production:null,secret:true,by:''},
+  token:{base:'',staging:null,production:null,secret:true,by:'login › authenticate, profile › rotate'}
+};
+const REQ={
+  login:{method:'POST',url:'{{inputs.base_url}}/auth/login',headers:[['Content-Type','application/json']],
+    body:'{\n  "username": "{{inputs.username}}",\n  "password": "{{inputs.password}}"\n}',
+    inputs:[['base_url',true,''],['username',true,''],['password',true,'']],outputs:[['token','body','$.token']]},
+  get_profile:{method:'GET',url:'{{inputs.base_url}}/me',headers:[['Authorization','Bearer {{inputs.token}}'],['Accept','application/json']],
+    body:null,inputs:[['base_url',true,''],['token',true,'']],outputs:[['name','body','$.name'],['email','body','$.email']]},
+  refresh:{method:'POST',url:'{{inputs.base_url}}/auth/refresh',headers:[['Authorization','Bearer {{inputs.token}}']],
+    body:'{}',inputs:[['base_url',true,''],['token',true,'']],outputs:[['token','body','$.token']]}
+};
+const WF={
+  login:{inputs:{base_url:{},username:{},password:{}},locals:{},steps:[
+    {id:'authenticate',request:'login',with:{base_url:'inputs.base_url',username:'inputs.username',password:'inputs.password'},extract:{token:'token'},set_global:{token:'token'}}],
+    outputs:{token:'steps.authenticate.token'}},
+  profile:{inputs:{},locals:{},steps:[
+    {id:'session',workflow:'login',with:{base_url:'globals.base_url',username:'globals.username',password:'globals.password'}},
+    {id:'me',request:'get_profile',with:{base_url:'globals.base_url',token:'globals.token'},extract:{name:'name',email:'email'},on_status:{'401':{run:'login',then:'retry',max:1}}},
+    {id:'rotate',request:'refresh',with:{token:'steps.sesion.token'},extract:{token:'token'},set_global:{token:'token'}}],
+    outputs:{name:'steps.me.name',email:'steps.me.email',token:'globals.token'}}
+};
+let curReq='get_profile',curWf='profile',selStep='me',problems=[];
+
+/* ---------- scope + validation ---------- */
+const targetInputs=s=>s.request?REQ[s.request].inputs.filter(i=>i[1]).map(i=>i[0]):Object.keys(WF[s.workflow].inputs);
+const stepOutputs=s=>s.workflow?Object.keys(WF[s.workflow].outputs):Object.keys(s.extract||{});
+function scopeOptions(w,idx){
+  const wf=WF[w],o=[];
+  Object.keys(GLOBALS).forEach(k=>o.push(['globals','globals.'+k]));
+  Object.keys(wf.inputs).forEach(k=>o.push(['inputs','inputs.'+k]));
+  Object.keys(wf.locals).forEach(k=>o.push(['locals','locals.'+k]));
+  wf.steps.slice(0,idx).forEach(s=>stepOutputs(s).forEach(x=>o.push(['steps.'+s.id,`steps.${s.id}.${x}`])));
+  return o;
+}
+const jsonLines=w=>JSON.stringify(WF[w],null,2).split('\n');
+function validate(){
+  const out=[];
+  Object.keys(WF).forEach(w=>{
+    const lines=jsonLines(w),file=`workflows/${w}.json`,ids=new Set();
+    WF[w].steps.forEach((s,i)=>{
+      const idLine=lines.findIndex(l=>l.includes(`"id": "${s.id}"`));
+      if(ids.has(s.id))out.push({kind:'dup',msg:`Duplicate step id "${s.id}"`,file,w,step:s.id,line:idLine+1,col:7});ids.add(s.id);
+      const valid=new Set(scopeOptions(w,i).map(o=>o[1]));
+      targetInputs(s).forEach(inp=>{if(!s.with[inp])out.push({kind:'missing',msg:`Missing binding: required input "${inp}" of ${s.request?'request':'workflow'} "${s.request||s.workflow}" is not bound`,file,w,step:s.id,field:'with.'+inp,line:idLine+1,col:7})});
+      Object.entries(s.with).forEach(([k,v])=>{if(valid.has(v))return;
+        const last=v.split('.').pop(),near=[...valid].find(x=>x.endsWith('.'+last)&&x.split('.')[0]===v.split('.')[0]);
+        const ln=lines.findIndex(l=>l.includes(`"${v}"`));
+        out.push({kind:'unknown',ref:v,msg:`Unknown reference "${v}"${near?` — did you mean "${near}"?`:''}`,file,w,step:s.id,field:'with.'+k,line:ln+1,col:lines[ln].indexOf('"'+v)+1})});
+      if(s.workflow===w)out.push({kind:'cycle',msg:`Cycle: workflow "${w}" calls itself`,file,w,step:s.id,line:idLine+1,col:7});
+    });
+  });
+  problems=out;updateBadges();renderProblems();return out;
+}
+const badRefs=()=>new Set(problems.filter(p=>p.kind==='unknown').map(p=>p.ref));
+function setValidateBtn(state){
+  const vb=$('#validate-btn'),n=problems.length;vb.classList.remove('is-ok','is-err');
+  if(state==='busy'){vb.innerHTML='<span><i class="spin" aria-hidden="true"></i>Validating…</span>';return}
+  vb.classList.add(n?'is-err':'is-ok');
+  vb.innerHTML=`<span>${icon(n?'x':'check')}${n?`${n} problem${n>1?'s':''}`:'Valid'}</span>`;
+}
+function updateBadges(){
+  const n=problems.length;setValidateBtn();
+  $('#nav-prob-count').innerHTML=n?`<span class="pill err">${icon('x')}${n}</span>`:`<span class="pill ok">${icon('check')}0</span>`;
+  const pn=problems.filter(p=>p.w==='profile').length;
+  $('#wfc-profile').innerHTML=pn?`<span class="pill err" aria-label="${pn} problems">${icon('x')}${pn}</span>`:'<span class="muted">3 steps</span>';
+}
+
+/* ---------- routing + nav indicator ---------- */
+const views=$$('.view');
+const curView=()=>views.find(v=>!v.hidden)?.dataset.view;
+function moveInd(){
+  const side=$('#side'),ind=$('#nav-ind'),cur=$('.side .nav-item[aria-current=page]');
+  if(!cur||cur.closest('[inert]')||!cur.offsetHeight){ind.style.opacity=0;return}
+  const sr=side.getBoundingClientRect(),r=cur.getBoundingClientRect();
+  ind.style.opacity=1;ind.style.transform=`translateY(${r.top-sr.top+side.scrollTop}px)`;ind.style.height=r.height+'px';
+}
+function go(view,{focus=true,req,wf}={}){
+  if(req&&req!==curReq){curReq=req;renderRequest()}
+  if(wf&&wf!==curWf){curWf=wf;selStep=WF[wf].steps[WF[wf].steps.length>1?1:0].id;renderWorkflow()}
+  const prev=curView();
+  views.forEach(v=>{const on=v.dataset.view===view;v.hidden=!on;if(on&&prev!==view){v.classList.remove('enter');void v.offsetWidth;v.classList.add('enter')}});
+  $$('.side [data-go]').forEach(b=>{
+    if(b.closest('.menu'))return;
+    let m=b.dataset.go===view&&!('runOld' in b.dataset);
+    if(m&&b.dataset.req)m=b.dataset.req===curReq;
+    if(m&&b.dataset.wf)m=b.dataset.wf===curWf;
+    m?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  });
+  const c={request:['requests',curReq+'.json'],workflow:['workflows',curWf+'.json'],run:['runs','42'],globals:['globals.json'],problems:['problems']}[view];
+  $('#crumbs').innerHTML=view==='welcome'?'Welcome':`examples/basic / ${c.length>1?c[0]+' / ':''}<b>${c[c.length-1]}</b>`;
+  localStorage.setItem('ap-view',view);
+  $('#side').classList.remove('open');$('#menu-btn').setAttribute('aria-expanded','false');$('#proj-menu').hidden=true;
+  requestAnimationFrame(()=>{moveInd();refreshInks();if(view==='workflow')drawLoops()});
+  if(focus){const h=$(`[data-view=${view}] h1`);h&&h.focus({preventScroll:true})}
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-go]');if(!b)return;
+  if('runOld' in b.dataset){announce('Older runs are not included in this prototype. Showing run #42.');toast('info','Showing run #42','Older runs are not part of this prototype')}
+  go(b.dataset.go,{req:b.dataset.req,wf:b.dataset.wf});
+});
+$$('.grp-t').forEach(b=>b.addEventListener('click',()=>{
+  const body=$('#'+b.getAttribute('aria-controls')),open=b.getAttribute('aria-expanded')==='true';
+  b.setAttribute('aria-expanded',!open);body.classList.toggle('closed',open);open?body.setAttribute('inert',''):body.removeAttribute('inert');
+  moveInd();setTimeout(moveInd,wait(320));
+}));
+$('#side').addEventListener('scroll',moveInd);
+
+/* ---------- inks (tabs, segmented control) ---------- */
+function placeSeg(){const seg=$('.seg'),on=$('[aria-pressed=true]',seg),ink=$('.seg-ink',seg);if(!on||!on.offsetWidth)return;ink.style.width=on.offsetWidth+'px';ink.style.transform=`translateX(${on.offsetLeft}px)`}
+function refreshInks(){$$('[role=tablist]').forEach(l=>l._ink&&l._ink());placeSeg()}
+function initTabs(list){
+  const tabs=$$('[role=tab]',list);let ink=$('.tab-ink',list);
+  if(!ink){ink=document.createElement('span');ink.className='tab-ink';ink.setAttribute('aria-hidden','true');list.append(ink)}
+  list._ink=()=>{const t=tabs.find(x=>x.getAttribute('aria-selected')==='true');if(!t||!t.offsetWidth)return;ink.style.width=t.offsetWidth+'px';ink.style.transform=`translateX(${t.offsetLeft}px)`};
+  const sel=t=>{tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;$('#'+x.getAttribute('aria-controls')).hidden=!on});list._ink()};
+  tabs.forEach((t,i)=>{t.onclick=()=>sel(t);t.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(e.key==='Home'||e.key==='End'){const n=tabs[e.key==='Home'?0:tabs.length-1];sel(n);n.focus()}if(d){const n=tabs[(i+d+tabs.length)%tabs.length];sel(n);n.focus();e.preventDefault()}}});
+  sel(tabs.find(t=>t.getAttribute('aria-selected')==='true')||tabs[list.dataset.tabs==='req'?1:0]);
+}
+
+/* ---------- JSON highlighting ---------- */
+function hlLine(l,bad=new Set()){
+  return l.replace(/("(?:[^"\\]|\\.)*")(\s*:)?|(-?\b\d+(?:\.\d+)?\b)|\b(true|false|null)\b|([{}\[\],])/g,(m,str,colon,num,kw,p)=>{
+    if(str){if(colon)return `<span class="j-key">${esc(str)}</span><span class="j-p">${colon}</span>`;
+      const inner=str.slice(1,-1);
+      if(/^(globals|locals|inputs|steps)\.[\w.]+$/.test(inner))return `<span class="j-str">"<span class="ref ref-${inner.split('.')[0]}${bad.has(inner)?' ref-bad':''}">${esc(inner)}</span>"</span>`;
+      return `<span class="j-str">"${tpl(inner)}"</span>`}
+    if(num)return `<span class="j-num">${num}</span>`;if(kw)return `<span class="j-kw">${kw}</span>`;return `<span class="j-p">${p}</span>`});
+}
+const hlBlock=t=>t.split('\n').map(l=>hlLine(l)).join('\n');
+
+/* ---------- request editor ---------- */
+const RESP={status:200,text:'OK',ms:58,size:'312 B',headers:[['Content-Type','application/json'],['Cache-Control','no-store']],
+  body:{id:1042,name:'Demo User',email:'demo@example.com',plan:{tier:'free',seats:1},roles:['viewer']}};
+let respShown={get_profile:true},sending=false;
+function syncUrl(){const inp=$('#req-url'),m=$('#url-mirror span');m.innerHTML=tpl(inp.value)||'&nbsp;';m.style.transform=`translateX(${-inp.scrollLeft}px)`}
+['input','scroll','keyup','click'].forEach(ev=>$('#req-url').addEventListener(ev,syncUrl));
+function syncMethod(){const s=$('#req-method');s.className='m-'+s.value.toLowerCase()}
+$('#req-method').addEventListener('change',syncMethod);
+function renderRequest(){
+  const r=REQ[curReq];
+  $('#h1-request').textContent=curReq;$('#req-path').textContent=`requests/${curReq}.json`;
+  $('#req-method').value=r.method;syncMethod();$('#req-url').value=r.url;syncUrl();
+  $('#c-headers').textContent=r.headers.length;$('#c-inputs').textContent=r.inputs.length;$('#c-outputs').textContent=r.outputs.length;
+  $('#p-headers').innerHTML=`<table><thead><tr><th scope="col">Header</th><th scope="col">Value</th></tr></thead><tbody>${r.headers.map(h=>`<tr><td class="mono">${esc(h[0])}</td><td class="mono">${tpl(h[1])}</td></tr>`).join('')}</tbody></table><div class="panel-body muted" style="font-size:12px;display:flex;gap:6px;align-items:center;border-top:1px solid var(--border)">${icon('lock')} Authorization and Cookie values print as <code>***</code> in run logs.</div>`;
+  $('#p-body').innerHTML=r.body===null?`<div class="empty"><span>${mBadge(r.method)} requests have no body.</span><span>Switch the method to POST, PUT or PATCH to edit a JSON body.</span></div>`:
+    `<div class="panel-body"><label for="body-ta" class="sr-only">JSON body</label><div class="tplfield"><pre class="mirror body-mirror" id="body-mirror" aria-hidden="true"></pre><textarea id="body-ta" class="body-ed" rows="6" spellcheck="false">${esc(r.body)}</textarea></div></div>`;
+  if(r.body!==null){const ta=$('#body-ta'),mi=$('#body-mirror');const s=()=>{mi.innerHTML=hlBlock(ta.value)+'\n';mi.scrollTop=ta.scrollTop;mi.scrollLeft=ta.scrollLeft};ta.addEventListener('input',s);ta.addEventListener('scroll',s);s()}
+  $('#p-inputs').innerHTML=`<div class="panel-body" style="font-size:12px;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--border)"><span class="pin" aria-hidden="true">4</span>${icon('info')}<span>Templates in a request can only read <span class="tpl ref-inputs">{{inputs.*}}</span>. Inputs are required unless they have a default.</span></div><table><thead><tr><th scope="col">Input</th><th scope="col">Required</th><th scope="col">Default</th></tr></thead><tbody>${r.inputs.map(i=>`<tr><td><span class="ref ref-inputs">inputs.${i[0]}</span></td><td>${i[1]?'Required':'Optional'}</td><td class="inherit">${i[2]||'none'}</td></tr>`).join('')}</tbody></table>`;
+  $('#p-outputs').innerHTML=`<table><thead><tr><th scope="col">Output</th><th scope="col">From</th><th scope="col">Path</th></tr></thead><tbody>${r.outputs.map(o=>`<tr><td class="mono">${o[0]}</td><td><span class="pill">${o[1]}</span></td><td class="mono j-key">${esc(o[2])}</td></tr>`).join('')}</tbody></table><div class="panel-body muted" style="font-size:12px;border-top:1px solid var(--border)">Tip: activate any value in the response to create an extractor.</div>`;
+  renderResponse();
+}
+function jsonTree(v,path){
+  if(v&&typeof v==='object'){const arr=Array.isArray(v);
+    return `<span class="j-p">${arr?'[':'{'}</span><ul>${Object.entries(v).map(([k,x])=>{const p=arr?`${path}[${k}]`:`${path}.${k}`;return `<li>${arr?'':`<span class="j-key">"${esc(k)}"</span><span class="j-p">: </span>`}${jsonTree(x,p)}</li>`}).join('')}</ul><span class="j-p">${arr?']':'}'}</span>`}
+  return `<button class="jv ${typeof v==='number'?'j-num':'j-str'}" data-path="${esc(path)}" aria-pressed="false" aria-label="${esc(path)} equals ${esc(JSON.stringify(v))}. Create extractor">${esc(JSON.stringify(v))}</button>`;
+}
+function renderResponse(){
+  const meta=$('#resp-meta'),body=$('#resp-body');
+  if(sending){meta.innerHTML='<span class="pill info"><i class="spin" aria-hidden="true"></i>Sending…</span>';body.innerHTML='<div class="skel" aria-hidden="true"><i style="width:40%"></i><i style="width:78%"></i><i style="width:64%"></i><i style="width:85%"></i><i style="width:52%"></i></div>';return}
+  if(!respShown[curReq]){meta.innerHTML='';body.innerHTML=`<div class="empty">${icon('send')}<span>Not sent yet.</span><span>Press <kbd>Ctrl ↵</kbd> or Send. Inputs are prompted when they have no value.</span></div>`;return}
+  const r=curReq==='get_profile'?RESP:{status:200,text:'OK',ms:curReq==='login'?184:77,size:'48 B',headers:[['Content-Type','application/json']],body:{token:'***'}};
+  meta.innerHTML=`<span class="pill ok">${icon('check')}${r.status} ${r.text}</span><span>${r.ms} ms</span><span>${r.size}</span>`;
+  body.innerHTML=`<div class="tabs" role="tablist" aria-label="Response parts" data-tabs="resp"><button role="tab" id="t-rbody" aria-controls="p-rbody">Body</button><button role="tab" id="t-rhead" aria-controls="p-rhead">Headers <span class="count">${r.headers.length}</span></button></div>
+  <div role="tabpanel" id="p-rbody" aria-labelledby="t-rbody"><div class="extract-bar" id="xbar"><span class="pin" aria-hidden="true">3</span>${icon('bolt')}<span>Select a value to create an extractor.</span></div><div class="tree">${jsonTree(r.body,'$')}</div></div>
+  <div role="tabpanel" id="p-rhead" aria-labelledby="t-rhead" tabindex="0"><table><tbody>${r.headers.map(h=>`<tr><td class="mono">${h[0]}</td><td class="mono">${h[1]}</td></tr>`).join('')}</tbody></table></div>`;
+  initTabs($('[data-tabs=resp]'));
+}
+$('#resp-body').addEventListener('click',e=>{
+  const b=e.target.closest('.jv');if(!b)return;
+  $$('.jv').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const p=b.dataset.path,name=p.replace(/^\$\./,'').replace(/[.[\]]+/g,'_').replace(/_$/,'');
+  const x=$('#xbar');x.classList.remove('active');void x.offsetWidth;x.classList.add('active');
+  x.innerHTML=`<span>Extract</span><code class="j-key">${esc(p)}</code><span>from body as</span><label class="sr-only" for="x-name">Output name</label><input id="x-name" class="mono" value="${esc(name)}" style="width:140px"><button class="btn" id="x-add">${icon('plus')}Add extractor</button><button class="btn btn-ghost" id="x-cancel">Cancel</button>`;
+  $('#x-name').focus();
+});
+$('#resp-body').addEventListener('click',e=>{
+  if(e.target.closest('#x-add')){const n=$('#x-name').value.trim(),p=$('.jv[aria-pressed=true]').dataset.path;
+    if(!REQ[curReq].outputs.some(o=>o[0]===n))REQ[curReq].outputs.push([n,'body',p]);
+    renderRequest();announce(`Extractor ${n} added: body ${p}.`);toast('ok','Extractor added',`${n} ← body ${p}`);$('#t-outputs').click()}
+  if(e.target.closest('#x-cancel')){$('#xbar').innerHTML=`${icon('bolt')}<span>Select a value to create an extractor.</span>`;$$('.jv').forEach(x=>x.setAttribute('aria-pressed','false'))}
+});
+$('#urlbar').addEventListener('submit',e=>{e.preventDefault();send()});
+function send(){
+  if(sending)return;sending=true;$('#resp-panel').setAttribute('aria-busy','true');renderResponse();announce(`Sending ${REQ[curReq].method} ${curReq}…`);
+  setTimeout(()=>{sending=false;respShown[curReq]=true;$('#resp-panel').setAttribute('aria-busy','false');renderResponse();
+    const ms=curReq==='get_profile'?58:curReq==='login'?184:77;announce(`${REQ[curReq].method} ${curReq}: 200 OK in ${ms} ms.`);toast('ok',`200 OK · ${ms} ms`,`${REQ[curReq].method} ${curReq}`)},wait(700));
+}
+
+/* ---------- workflow builder ---------- */
+const pillRef=(v,bad)=>`<span class="ref ref-${scopeOf(v)}${bad?' ref-bad':''}">${esc(v)}</span>`;
+function chips(s,i){
+  const valid=new Set(scopeOptions(curWf,i).map(o=>o[1]));
+  const c=Object.entries(s.with).map(([k,v])=>valid.has(v)?`<span class="chip">${pillRef(v)}<i>→</i>${esc(k)}</span>`:`<span class="chip bad">${icon('x')}${pillRef(v,true)}<i>→</i>${esc(k)}<span class="sr-only"> (unknown reference)</span></span>`);
+  targetInputs(s).filter(k=>!s.with[k]).forEach(k=>c.push(`<span class="chip bad">${icon('x')}unbound<i>→</i>${esc(k)}</span>`));
+  return c.join('');
+}
+function renderPipeline(){
+  const wf=WF[curWf];
+  const io=`<div class="io"><span class="chip"><i>inputs</i>${Object.keys(wf.inputs).map(k=>pillRef('inputs.'+k)).join(' ')||'none'}</span><span class="chip"><i>locals</i>${Object.keys(wf.locals).join(', ')||'none'}</span></div>`;
+  const items=wf.steps.map((s,i)=>{
+    const probs=problems.filter(p=>p.w===curWf&&p.step===s.id);
+    const isReq=!!s.request,hcls=isReq?'m-'+REQ[s.request].method.toLowerCase():'m-flow';
+    const kind=isReq?`${mBadge(REQ[s.request].method)}<span>request</span> <code>${s.request}</code>`:`${mBadge('FLOW')}<span>nested workflow</span> <code>${s.workflow}</code>`;
+    const nested=s.workflow?`<div class="nested">${WF[s.workflow].steps.map(c=>`<span class="muted">contains</span> <code>${c.id}</code> ${mBadge(REQ[c.request].method)} <code>${c.request}</code>${c.set_global?`<span class="flag tone ref-globals">${icon('up')}set_global ${Object.keys(c.set_global).join(', ')}</span>`:''}`).join('')}</div>`:'';
+    const rec=s.on_status?Object.entries(s.on_status)[0]:null;
+    return `<li class="step-wrap">
+      <article class="step${s.id===selStep?' is-selected':''}${probs.length?' has-error':''}" data-step="${s.id}" aria-labelledby="sid-${s.id}" data-od-id="step-card-${s.id}">
+        <div class="step-head"><span class="step-ico tone ${hcls}" aria-hidden="true">${icon(isReq?'req':'flow')}</span>
+          <div style="display:grid"><span class="step-n">STEP ${i+1}</span>
+          <button class="step-id" id="sid-${s.id}" aria-pressed="${s.id===selStep}" aria-label="Step ${i+1}: ${s.id}${probs.length?`, ${probs.length} problems`:''}">${s.id}</button></div>
+          <span class="kind">${kind}</span>
+          ${probs.length?`<span class="pill err" style="margin-left:auto">${icon('x')}${probs.length} problem${probs.length>1?'s':''}</span>`:''}
+          ${i===0&&curWf==='profile'?'<span class="pin" aria-hidden="true" style="margin-left:auto">5</span>':''}</div>
+        <div class="row"><span class="row-label">with</span>${chips(s,i)}</div>
+        ${s.extract?`<div class="row"><span class="row-label">extract</span>${Object.entries(s.extract).map(([k,v])=>`<span class="chip">${v}<i>→</i>${pillRef(`steps.${s.id}.${k}`)}</span>`).join('')}</div>`:''}
+        ${s.set_global?`<div class="row"><span class="row-label">set_global</span>${Object.entries(s.set_global).map(([k,v])=>`<span class="flag tone ref-globals">${icon('up')}globals.${k} ← ${v}</span>`).join('')}</div>`:''}
+        ${rec?`<div class="row"><span class="row-label">on_status</span><span class="chip"><span class="pill warn">${icon('alert')}${rec[0]}</span><i>→</i>run ${rec[1].run}<i>→</i>${rec[1].then} ×${rec[1].max}</span></div>`:''}
+        ${nested}
+      </article>
+      <div class="loop-col">${rec?`<svg class="loop-svg" aria-hidden="true"><defs><marker id="lp-arr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z"/></marker></defs><path class="lp" marker-end="url(#lp-arr)"/></svg><div class="loop-label"><span class="pin" aria-hidden="true" style="position:absolute;right:-8px;top:-8px">4</span><b style="color:oklch(var(--ink-l) var(--ink-c) 80)">${icon('alert')}on ${rec[0]}</b><span>${icon('jump')}run ${rec[1].run}</span><span>${icon('loop')}retry ×${rec[1].max}</span></div>`:''}</div>
+    </li>${i<wf.steps.length-1?'<li class="connector" aria-hidden="true"></li>':''}`;
+  }).join('');
+  const outs=`<li class="connector" aria-hidden="true"></li><li class="step-wrap"><div class="step" style="cursor:default;background:var(--bg-2)"><div class="step-head"><span class="step-ico tone ok" aria-hidden="true">${icon('check')}</span><h3>Outputs</h3><span class="muted" style="font-size:12px">printed as JSON after the run</span></div><div class="row">${Object.entries(wf.outputs).map(([k,v])=>`<span class="chip">${pillRef(v)}<i>→</i>${k}</span>`).join('')}</div></div></li>`;
+  $('#pipeline').innerHTML=`${io}<h2 class="sr-only">Steps</h2><ol class="steps">${items}${outs}</ol><button class="btn add-step">${icon('plus')}Add step</button>`;
+  requestAnimationFrame(drawLoops);
+}
+function drawLoops(){$$('#pipeline .loop-svg').forEach(svg=>{const card=svg.parentElement.previousElementSibling,h=card.offsetHeight;if(!h)return;const y1=h-24,y0=24;
+  svg.setAttribute('viewBox',`0 0 64 ${h}`);svg.style.height=h+'px';$('.lp',svg).setAttribute('d',`M0 ${y1} C 60 ${y1}, 60 ${y0}, 6 ${y0}`)})}
+window.addEventListener('resize',()=>{drawLoops();moveInd();refreshInks()});
+$('#pipeline').addEventListener('click',e=>{const st=e.target.closest('.step[data-step]');if(!st)return;selStep=st.dataset.step;
+  $$('#pipeline .step[data-step]').forEach(x=>{const on=x.dataset.step===selStep;x.classList.toggle('is-selected',on);$('.step-id',x).setAttribute('aria-pressed',on)});
+  renderInspector();if(e.target.closest('.step-id'))$(`#sid-${selStep}`).focus()});
+function renderInspector(){
+  const wf=WF[curWf],i=wf.steps.findIndex(s=>s.id===selStep),s=wf.steps[i];
+  const allInputs=s.request?REQ[s.request].inputs.map(x=>x[0]):Object.keys(WF[s.workflow].inputs);
+  const rows=allInputs.map(k=>bindRow(k,s.with[k]||'')).join('');
+  const rec=s.on_status?Object.entries(s.on_status)[0]:null;
+  $('#inspector').innerHTML=`<section style="flex-direction:row;align-items:center;gap:10px"><span class="step-ico tone ${s.request?'m-'+REQ[s.request].method.toLowerCase():'m-flow'}" aria-hidden="true">${icon(s.request?'req':'flow')}</span><div><h2 id="h-insp">Step <span class="mono">${s.id}</span></h2><span class="muted" style="font-size:12px">${s.request?'request':'workflow'} <code>${s.request||s.workflow}</code></span></div></section>
+  <section aria-labelledby="h-with"><div style="display:flex;gap:6px;align-items:center"><h3 id="h-with">with — input bindings</h3><span class="pin" aria-hidden="true">6</span></div>
+    <p class="muted" style="margin:0;font-size:12px;line-height:1.9">Type a scope: ${SCOPES.map(x=>`<span class="ref ref-${x}">${x}.</span>`).join(' ')} — <kbd>↑</kbd><kbd>↓</kbd> move, <kbd>↵</kbd> pick.</p>${rows}</section>
+  <section aria-labelledby="h-ext"><h3 id="h-ext">extract</h3>${s.extract?`<div class="row">${Object.entries(s.extract).map(([k,v])=>`<span class="chip">${v}<i>→</i>${k}</span>`).join('')}</div>`:'<span class="muted">None</span>'}</section>
+  <section aria-labelledby="h-rec"><h3 id="h-rec">on_status — recovery</h3>${rec?`<div class="rule">
+    <label for="r-code">Status</label><select id="r-code"><option>${rec[0]}</option><option>403</option><option>429</option><option>5xx</option></select>
+    <label for="r-run">Run</label><select id="r-run" class="mono"><option>login</option><option>profile</option></select>
+    <label for="r-then">Then</label><select id="r-then"><option>retry</option><option>fail</option><option>continue</option></select>
+    <label for="r-max">Max retries</label><input id="r-max" type="number" min="0" max="5" value="${rec[1].max}" style="width:76px"></div>`:`<span class="muted">No recovery rule.</span><button class="btn" style="align-self:flex-start">${icon('plus')}Add rule</button>`}</section>
+  <section aria-labelledby="h-sg"><h3 id="h-sg">set_global</h3>${s.set_global?Object.entries(s.set_global).map(([k,v])=>`<span class="flag tone ref-globals" style="align-self:flex-start">${icon('up')}globals.${k} ← ${v}</span>`).join(''):'<span class="muted">Does not write globals.</span>'}</section>`;
+  $$('#inspector .combo').forEach(initCombo);
+}
+function bindRow(k,v){
+  const req=targetInputs(WF[curWf].steps.find(s=>s.id===selStep)).includes(k);
+  return `<div class="bind"><label for="b-${k}">${k}<span>${req?'required':'optional'}</span></label>
+    <div class="combo" data-key="${k}"><input id="b-${k}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lb-${k}" aria-describedby="e-${k}" value="${esc(v)}" placeholder="Bind a value…" autocomplete="off" spellcheck="false">
+    <ul role="listbox" id="lb-${k}" aria-label="Values for ${k}" hidden></ul></div>
+    <div id="e-${k}" class="field-err"></div></div>`;
+}
+function initCombo(box){
+  const inp=$('input',box),lb=$('ul',box),k=box.dataset.key,i=WF[curWf].steps.findIndex(s=>s.id===selStep),opts=scopeOptions(curWf,i);
+  let act=-1,list=[];
+  const err=()=>{const v=inp.value.trim(),ok=opts.some(o=>o[1]===v),req=targetInputs(WF[curWf].steps[i]).includes(k);
+    const e=$('#e-'+k);e.innerHTML=!v?(req?`${icon('x')}Missing binding — required input`:''):ok?'':`${icon('x')}Unknown reference`;inp.setAttribute('aria-invalid',!!e.textContent)};
+  const draw=()=>{const q=inp.value.trim().toLowerCase();list=opts.filter(o=>o[1].toLowerCase().includes(q));if(!list.length)list=opts;
+    let g='',h='';list.forEach((o,n)=>{if(o[0]!==g){g=o[0];h+=`<li class="grp" role="presentation">${g}</li>`}h+=`<li role="option" id="op-${k}-${n}" aria-selected="${n===act}" data-v="${o[1]}">${pillRef(o[1])}</li>`});lb.innerHTML=h};
+  const open=on=>{lb.hidden=!on;inp.setAttribute('aria-expanded',on);if(on)draw();else inp.removeAttribute('aria-activedescendant')};
+  const pick=v=>{inp.value=v;open(false);commit()};
+  const commit=()=>{const s=WF[curWf].steps[i],v=inp.value.trim(),before=problems.length;if(v)s.with[k]=v;else delete s.with[k];validate();renderPipeline();renderJSON();err();
+    announce(`${k} bound to ${v||'nothing'}. ${problems.length?problems.length+' problems remain.':'No problems.'}`);
+    if(!problems.length&&before){toast('ok','All problems fixed','profile is valid and ready to run');$('#gate').hidden=true}};
+  inp.addEventListener('input',()=>{act=-1;open(true)});
+  inp.addEventListener('focus',()=>open(true));
+  inp.addEventListener('blur',()=>setTimeout(()=>open(false),120));
+  inp.addEventListener('change',commit);
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(lb.hidden)open(true);act=(act+(e.key==='ArrowDown'?1:-1)+list.length)%list.length;draw();inp.setAttribute('aria-activedescendant',`op-${k}-${act}`)}
+    else if(e.key==='Enter'&&!lb.hidden&&act>=0){e.preventDefault();pick(list[act][1])}
+    else if(e.key==='Escape'&&!lb.hidden){e.stopPropagation();open(false)}
+  });
+  lb.addEventListener('mousedown',e=>{const o=e.target.closest('[role=option]');if(o){e.preventDefault();pick(o.dataset.v)}});
+  err();
+}
+function renderJSON(hlLn){const bad=badRefs();
+  $('#wf-json').innerHTML=jsonLines(curWf).map((l,n)=>`<li id="ln-${n+1}"${n+1===hlLn?' class="hl" aria-current="true"':''}>${hlLine(l,bad)}</li>`).join('');
+}
+function setMode(m,hl){$$('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));placeSeg();
+  $('#pipeline').hidden=m!=='visual';$('#wf-json').hidden=m!=='json';renderJSON(hl);if(m==='visual')requestAnimationFrame(drawLoops)}
+$$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+function renderWorkflow(){$('#h1-workflow').textContent=curWf;$('#wf-path').textContent=`workflows/${curWf}.json`;$('#gate').hidden=true;renderPipeline();renderInspector();renderJSON()}
+function runWorkflow(){
+  const n=problems.filter(p=>p.w===curWf).length;
+  if(n){const g=$('#gate');g.hidden=false;g.innerHTML=`<span class="gate-ico tone err">${icon('x')}</span><span><b>Run blocked.</b> ${curWf} has ${n} validation problem${n>1?'s':''}. Fix them before running.</span><button class="btn" data-go="problems" style="margin-left:auto">View problems${icon('jump')}</button>`;
+    toast('err','Run blocked',`${n} validation problem${n>1?'s':''} in ${curWf}`);announce(`Run blocked: ${n} validation problems.`);return}
+  go('run');playRun();
+}
+$('#run-wf').onclick=runWorkflow;
+
+/* ---------- run view ---------- */
+const RUN=[
+  {id:'session',title:'session',sub:'nested workflow login › authenticate',method:'POST',url:'https://api.example.com/auth/login',status:200,text:'OK',ms:184,note:'set_global token → rev 1',
+    reqH:[['Content-Type','application/json']],reqB:'{\n  "username": "demo",\n  "password": "***"\n}',resH:[['Content-Type','application/json'],['Set-Cookie','***']],resB:'{ "token": "***" }'},
+  {id:'me',title:'me',sub:'attempt 1',method:'GET',url:'https://api.example.com/me',status:401,text:'Unauthorized',ms:41,note:'on_status 401 → run login',
+    reqH:[['Authorization','***'],['Accept','application/json']],reqB:null,resH:[['WWW-Authenticate','Bearer error="invalid_token"']],resB:'{ "error": "token_expired" }'},
+  {id:'login',title:'recovery: login',sub:'login › authenticate',recovery:true,method:'POST',url:'https://api.example.com/auth/login',status:200,text:'OK',ms:162,note:'set_global token → rev 2',
+    reqH:[['Content-Type','application/json']],reqB:'{\n  "username": "demo",\n  "password": "***"\n}',resH:[['Content-Type','application/json']],resB:'{ "token": "***" }'},
+  {id:'me',title:'me',sub:'retry 1 of 1',recovery:true,method:'GET',url:'https://api.example.com/me',status:200,text:'OK',ms:58,note:'extract name, email',
+    reqH:[['Authorization','***'],['Accept','application/json']],reqB:null,resH:[['Content-Type','application/json']],resB:'{\n  "id": 1042,\n  "name": "Demo User",\n  "email": "demo@example.com"\n}'},
+  {id:'rotate',title:'rotate',sub:'request refresh',method:'POST',url:'https://api.example.com/auth/refresh',status:200,text:'OK',ms:77,note:'set_global token → rev 3',
+    reqH:[['Authorization','***']],reqB:'{}',resH:[['Content-Type','application/json']],resB:'{ "token": "***" }'}
+];
+const MAXMS=Math.max(...RUN.map(r=>r.ms)),tokRev=[1,1,2,2,3];
+let runSel=1,runDone=5,running=-1,playing=null,seen=new Set([0,1,2,3,4]);
+function renderTimeline(){
+  $('#timeline').innerHTML=RUN.map((r,i)=>{
+    if(r.recovery&&runDone<2)return '';
+    const done=i<runDone,ok=r.status<400,st=done?(ok?'st-ok':'st-err'):i===running?'st-run':'st-pending';
+    const enter=!seen.has(i)?' enter':'';seen.add(i);
+    const dot=done?icon(ok?'check':'x'):i===running?'<i class="spin"></i>':'';
+    const pill=done?`<span class="pill ${ok?'ok':'err'}">${icon(ok?'check':'x')}${r.status} ${r.text}</span>`:i===running?'<span class="pill info"><i class="spin" aria-hidden="true"></i>Running</span>':'<span class="pill">Pending</span>';
+    return `<li class="tl ${st}${r.recovery?' recovery':''}${enter}"><span class="dot" aria-hidden="true">${dot}</span>
+    <button aria-current="${i===runSel}" data-i="${i}" data-od-id="timeline-${i}"><span class="tl-line"><b class="mono">${r.title}</b>${mBadge(r.method)}${pill}</span>
+    <small>${r.sub}</small>${done?`<span class="tbar ${ok?'ok':'err'}"><span><i style="--v:${r.ms};--max:${MAXMS}"></i></span>${r.ms} ms</span><small>${icon(r.note.startsWith('on_status')?'loop':r.note.startsWith('set')?'up':'jump')}${r.note}</small>`:''}</button></li>`}).join('');
+}
+$('#timeline').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;runSel=+b.dataset.i;if(runSel<runDone)$('#scrub').value=runSel+1;renderTimeline();renderDetail();renderScope();$(`#timeline [data-i="${runSel}"]`).focus()});
+const kv=rows=>`<dl class="kv">${rows.map(r=>`<dt>${esc(r[0])}</dt><dd>${r[1]==='***'?`<span class="masked">${icon('lock')}*** <span class="muted">(masked)</span></span>`:esc(r[1])}</dd>`).join('')}</dl>`;
+function renderDetail(){
+  const r=RUN[runSel],ok=r.status<400;
+  if(runSel>=runDone){$('#detail').innerHTML=`<div class="skel" aria-hidden="true"><i style="width:35%"></i><i style="width:70%"></i><i style="width:90%"></i><i style="width:60%"></i></div><p class="muted" style="margin:0 16px 12px">Waiting for <code>${r.title}</code>…</p>`;return}
+  $('#detail').innerHTML=`<div class="detail-grid"><div class="tl-line"><h3 class="mono" style="font-size:15px">${r.title}</h3><span class="pill ${ok?'ok':'err'}">${icon(ok?'check':'x')}${r.status} ${r.text}</span><span class="muted">${r.ms} ms</span></div>
+  <div class="req-line">${mBadge(r.method)}<code>${r.url}</code></div>
+  <div class="two"><div style="display:grid;gap:8px;align-content:start;min-width:0"><h3>Request headers</h3>${kv(r.reqH)}<h3>Request body</h3>${r.reqB?`<pre class="body">${hlBlock(r.reqB)}</pre>`:'<span class="muted">No body</span>'}</div>
+  <div style="display:grid;gap:8px;align-content:start;min-width:0"><h3>Response headers</h3>${kv(r.resH)}<h3>Response body</h3><pre class="body">${hlBlock(r.resB)}</pre></div></div>
+  ${r.status===401?`<div class="gate warn"><span class="gate-ico tone warn">${icon('loop')}</span><span><b>Recovery triggered.</b> on_status 401 matched on <code>me</code> → ran workflow <code>login</code>, then retried <code>me</code> (1 of max 1).</span></div>`:''}</div>`;
+}
+function renderScope(){
+  const v=Math.max(0,Math.min(+$('#scrub').value-1,runDone-1)),changed=runDone>0&&v>0&&tokRev[v]!==tokRev[v-1];
+  $('#scrub').setAttribute('aria-valuetext',`After step ${v+1} of 5: ${RUN[v].title}, ${RUN[v].sub}`);
+  $('#scrub-label').textContent=runDone?`After ${v+1}/5 — ${RUN[v].title} (${RUN[v].sub})`:'Run starting…';
+  const lock=`<span class="masked">${icon('lock')}***</span>`;
+  const steps=[];if(runDone>0)steps.push(['steps.session.token',lock]);if(runDone>3&&v>=3)steps.push(['steps.me.name','"Demo User"'],['steps.me.email','"demo@example.com"']);if(runDone>4&&v>=4)steps.push(['steps.rotate.token',lock]);
+  $('#scope').innerHTML=`<h3><span class="ref ref-globals">globals</span></h3><dl class="kv" style="margin:8px 0 14px"><dt>base_url</dt><dd>"https://api.example.com"</dd><dt>username</dt><dd>"demo"</dd><dt>password</dt><dd>${lock} <span class="muted">secret</span></dd><dt>token</dt><dd>${runDone?`${lock} rev ${tokRev[v]}${changed?'<span class="diff tone warn">changed</span>':''}`:'<span class="muted">not set yet</span>'}</dd></dl>
+  <h3><span class="ref ref-locals">locals</span></h3><p class="muted" style="margin:6px 0 14px">none</p><h3><span class="ref ref-steps">steps</span></h3><dl class="kv" style="margin-top:8px">${steps.map(s=>`<dt>${s[0]}</dt><dd>${s[1]}</dd>`).join('')||'<dt>—</dt><dd class="muted">no steps finished yet</dd>'}</dl>`;
+}
+$('#scrub').addEventListener('input',()=>{runSel=Math.max(0,Math.min(+$('#scrub').value-1,runDone-1));renderTimeline();renderDetail();renderScope()});
+const OUT=JSON.stringify({name:'Demo User',email:'demo@example.com',token:'***'},null,2);
+$('#outputs').innerHTML=hlBlock(OUT);
+$('#copy-out').onclick=()=>{const b=$('#copy-out');navigator.clipboard?.writeText(OUT).catch(()=>{});
+  b.innerHTML=`<svg class="ico" style="color:oklch(var(--ink-l) var(--ink-c) 150)"><use href="#i-check"/></svg><span style="animation:morph var(--t2) var(--ease)">Copied</span>`;announce('Outputs copied as JSON.');
+  setTimeout(()=>b.innerHTML=`${icon('copy')}<span>Copy JSON</span>`,1600)};
+function stats(){const d=RUN.slice(0,runDone);return{sent:d.length,ok:d.filter(r=>r.status<400).length,err:d.filter(r=>r.status>=400).length,rec:d.some(r=>r.recovery)?1:0,ms:d.reduce((a,r)=>a+r.ms,0)}}
+function tick(){const s=stats();$$('[data-stat]').forEach(el=>{const to=s[el.dataset.stat],from=+el.textContent||0;if(to===from)return;
+  if(reduced()){el.textContent=to;return}const t0=performance.now(),d=320;const f=t=>{const p=Math.min(1,(t-t0)/d),e=1-Math.pow(1-p,3);el.textContent=Math.round(from+(to-from)*e);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})}
+function setRunPill(state){const p=$('#run-pill');if(state==='run'){p.className='pill info';p.innerHTML='<i class="spin" aria-hidden="true"></i>Running…'}else{p.className='pill ok';p.innerHTML=`${icon('check')}Passed · recovered 1×`}}
+function playRun(){
+  clearTimeout(playing);runDone=0;runSel=0;running=0;seen=new Set([0,1,4]);$('#scrub').value=1;
+  setRunPill('run');$('#live-dot').classList.add('busy');renderTimeline();renderDetail();renderScope();tick();
+  announce('Run started: profile, 5 requests planned.');
+  const advance=()=>{
+    const r=RUN[running];runDone++;runSel=runDone-1;$('#scrub').value=runDone;
+    announce(`Step ${runDone} of 5, ${r.title}: ${r.status} ${r.text}.${r.status===401?' Recovering: running login, then retry.':''}`);
+    if(r.status===401)toast('warn','401 on me — recovering','Running login, then retry ×1');
+    running=runDone<RUN.length?runDone:-1;renderTimeline();renderDetail();renderScope();tick();
+    if(running>=0)playing=setTimeout(advance,wait(Math.max(420,RUN[running].ms*3.4)));
+    else{setRunPill('done');$('#live-dot').classList.remove('busy');setTimeout(()=>{announce('Run passed in 522 ms. Recovered once. Outputs: name, email, token.');toast('ok','Run #42 passed','522 ms · recovered 1×')},wait(300))}
+  };
+  playing=setTimeout(advance,wait(Math.max(420,RUN[0].ms*3.4)));
+}
+$('#rerun').onclick=playRun;
+
+/* ---------- globals ---------- */
+function renderGlobals(){
+  $('#globals-body').innerHTML=Object.entries(GLOBALS).map(([k,g])=>{
+    const val=g.secret?`<div class="secret-cell"><span class="mono" id="gv-${k}">${g.base?'••••••••':'<span class="inherit">set at runtime</span>'}</span>${g.base?`<button class="btn btn-ghost btn-icon" aria-pressed="false" aria-label="Reveal ${k}" data-reveal="${k}">${icon('eye')}</button>`:''}</div>`:`<label class="sr-only" for="gb-${k}">${k} base value</label><input id="gb-${k}" class="mono" value="${esc(g.base)}">`;
+    const ov=e=>g[e]?`<span class="mono">${esc(g[e])}</span>`:'<span class="inherit">inherits base</span>';
+    return `<tr><th scope="row" style="text-transform:none;letter-spacing:0;font-weight:500">${pillRef('globals.'+k)}</th><td>${val}</td><td>${ov('staging')}</td><td>${ov('production')}</td>
+    <td><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" style="min-height:18px;width:18px;accent-color:var(--accent)" ${g.secret?'checked':''}>Secret</label></td><td class="mono" style="font-size:12px">${g.by?`<span class="flag tone ref-globals">${icon('up')}${g.by}</span>`:'<span class="inherit">only this file</span>'}</td></tr>`}).join('');
+}
+$('#globals-body').addEventListener('click',e=>{const b=e.target.closest('[data-reveal]');if(!b)return;const k=b.dataset.reveal,on=b.getAttribute('aria-pressed')!=='true';
+  b.setAttribute('aria-pressed',on);b.innerHTML=icon(on?'eyeoff':'eye');$('#gv-'+k).textContent=on?GLOBALS[k].base:'••••••••'});
+
+/* ---------- problems ---------- */
+const CHECKS=[['unknown','Unknown references'],['missing','Missing bindings'],['dup','Duplicate step ids'],['cycle','Cycles'],['json','Malformed JSON']];
+function renderProblems(){
+  const files=new Set(problems.map(p=>p.file)).size;
+  $('#prob-summary').textContent=problems.length?`${problems.length} error${problems.length>1?'s':''} in ${files} file${files>1?'s':''}`:'No problems found';
+  $('#checks').innerHTML=CHECKS.map(([k,l])=>{const n=problems.filter(p=>p.kind===k).length;return `<span class="pill ${n?'err':'ok'}">${icon(n?'x':'check')}${l}: ${n}</span>`}).join('')+'<span class="pin" aria-hidden="true">1</span>';
+  $('#prob-body').innerHTML=problems.length?problems.map((p,n)=>`<tr><td><span class="pill err">${icon('x')}Error</span></td><td>${esc(p.msg)}<br><small class="muted">step <code>${p.step}</code>${p.field?` › <code>${p.field}</code>`:''}</small></td><td class="mono" style="font-size:12px">${p.file}:${p.line}:${p.col}</td><td><button class="btn" data-jump="${n}" aria-label="Jump to ${p.file} line ${p.line}">${icon('jump')}Jump to</button>${n===0?' <span class="pin" aria-hidden="true">2</span>':''}</td></tr>`).join('')
+    :`<tr><td colspan="4"><div class="empty"><span class="tone ok" style="display:grid;place-items:center;width:40px;height:40px;border-radius:12px">${icon('check')}</span><span>All checks passed. Workflows can run.</span></div></td></tr>`;
+}
+$('#prob-body').addEventListener('click',e=>{const b=e.target.closest('[data-jump]');if(!b)return;const p=problems[+b.dataset.jump];
+  curWf=p.w;selStep=p.step;renderWorkflow();go('workflow',{focus:false});setMode('json',p.line);const li=$('#ln-'+p.line);li.tabIndex=-1;li.focus();announce(`Line ${p.line}: ${p.msg}`)});
+function runValidate(goTo){setValidateBtn('busy');announce('Validating project…');
+  setTimeout(()=>{validate();renderPipeline();renderJSON();const n=problems.length;announce(n?`Validation found ${n} problems.`:'Validation passed. No problems.');
+    toast(n?'err':'ok',n?`${n} problem${n>1?'s':''} found`:'Project is valid',n?'Open Problems to jump to each one':'All 5 checks passed');if(goTo&&n)go('problems')},wait(550))}
+$('#validate-btn').onclick=()=>runValidate(true);$('#revalidate').onclick=()=>runValidate(false);
+
+/* ---------- prefs, palette, shortcuts ---------- */
+const prefs=JSON.parse(localStorage.getItem('ap-prefs2')||'{}');
+if(!prefs.motion)prefs.motion=matchMedia('(prefers-reduced-motion: reduce)').matches?'reduce':'full';
+function applyPrefs(){root.dataset.theme=prefs.theme||'dark';root.dataset.density=prefs.density||'comfortable';root.dataset.notes=prefs.notes||'on';root.dataset.motion=prefs.motion;
+  const light=root.dataset.theme==='light';$('#theme-btn').setAttribute('aria-pressed',light);$('#theme-btn use').setAttribute('href',light?'#i-moon':'#i-sun');
+  $('#density-btn').setAttribute('aria-pressed',root.dataset.density==='compact');$('#notes-btn').setAttribute('aria-pressed',root.dataset.notes==='on');$('#motion-btn').setAttribute('aria-pressed',prefs.motion==='reduce');
+  localStorage.setItem('ap-prefs2',JSON.stringify(prefs));requestAnimationFrame(()=>{moveInd();refreshInks();drawLoops()})}
+const LABEL={theme:{light:'Light theme',dark:'Dark theme'},density:{compact:'Compact density',comfortable:'Comfortable density'},notes:{on:'Design notes shown',off:'Design notes hidden'},motion:{reduce:'Reduced motion on',full:'Full motion on'}};
+const toggle=(k,a,b)=>{prefs[k]=(prefs[k]||a)===a?b:a;applyPrefs();announce(LABEL[k][prefs[k]]+'.')};
+$('#theme-btn').onclick=()=>toggle('theme','dark','light');$('#density-btn').onclick=()=>toggle('density','comfortable','compact');$('#notes-btn').onclick=()=>toggle('notes','on','off');$('#motion-btn').onclick=()=>toggle('motion','full','reduce');
+$('#menu-btn').onclick=()=>{const o=$('#side').classList.toggle('open');$('#menu-btn').setAttribute('aria-expanded',o);if(o){$('#proj-btn').focus();setTimeout(moveInd,wait(300))}};
+$('#proj-btn').onclick=()=>{const m=$('#proj-menu'),o=m.hidden;m.hidden=!o;$('#proj-btn').setAttribute('aria-expanded',o);if(o)$('button',m).focus()};
+$('#open-folder').onclick=()=>{announce('A system folder picker opens here.');toast('info','Folder picker','The system dialog opens here in the desktop app')};
+const CMDS=[
+  ['flow','Open workflow profile','workflows/profile.json',()=>go('workflow',{wf:'profile'})],['flow','Open workflow login','workflows/login.json',()=>go('workflow',{wf:'login'})],
+  ['req','Open request get_profile','requests/get_profile.json',()=>go('request',{req:'get_profile'})],['req','Open request login','requests/login.json',()=>go('request',{req:'login'})],
+  ['req','Open request refresh','requests/refresh.json',()=>go('request',{req:'refresh'})],['play','Run workflow profile','Ctrl ↵',()=>{go('workflow',{wf:'profile',focus:false});runWorkflow()}],
+  ['check','Validate project','',()=>runValidate(true)],['alert','Show problems','',()=>go('problems')],['globe','Edit globals & environments','globals.json',()=>go('globals')],
+  ['clock','Open last run #42','',()=>go('run')],['sun','Toggle light / dark theme','',()=>toggle('theme','dark','light')],['rows','Toggle compact density','',()=>toggle('density','comfortable','compact')],
+  ['motion','Toggle reduce motion','',()=>toggle('motion','full','reduce')],['note','Toggle design notes','',()=>toggle('notes','on','off')],['folder','Open welcome screen','',()=>go('welcome')]];
+const pal=$('#palette'),pin=$('#pal-input'),pl=$('#pal-list');let pAct=0,pList=CMDS;
+function drawPal(){const q=pin.value.toLowerCase();pList=CMDS.filter(c=>(c[1]+c[2]).toLowerCase().includes(q));pAct=Math.min(pAct,Math.max(0,pList.length-1));
+  pl.innerHTML=pList.length?pList.map((c,i)=>`<li role="option" id="pc-${i}" aria-selected="${i===pAct}" data-i="${i}">${icon(c[0])}${esc(c[1])}<small>${esc(c[2])}</small></li>`).join(''):'<li role="presentation" class="muted">No matches</li>';
+  pList.length?pin.setAttribute('aria-activedescendant','pc-'+pAct):pin.removeAttribute('aria-activedescendant')}
+function openPal(){pin.value='';pAct=0;drawPal();pal.showModal();pin.focus()}
+function runPal(i){const c=pList[i];if(!c)return;pal.close();c[3]()}
+$('#palette-btn').onclick=openPal;
+pal.addEventListener('click',e=>{if(e.target===pal)pal.close()});
+pin.addEventListener('input',()=>{pAct=0;drawPal()});
+pin.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!pList.length)return;pAct=(pAct+(e.key==='ArrowDown'?1:-1)+pList.length)%pList.length;drawPal()}else if(e.key==='Enter'){e.preventDefault();runPal(pAct)}});
+pl.addEventListener('click',e=>{const li=e.target.closest('[data-i]');li&&runPal(+li.dataset.i)});
+function save(){const f=$('#crumbs').textContent.split(' / ').slice(1).join('/')||'project';const extra=curView()==='workflow'&&problems.length?`${problems.length} problems remain.`:'';announce(`Saved ${f}. ${extra}`);toast(extra?'warn':'ok',`Saved ${f}`,extra)}
+document.addEventListener('keydown',e=>{
+  const mod=e.ctrlKey||e.metaKey;
+  if(mod&&e.key.toLowerCase()==='k'){e.preventDefault();pal.open?pal.close():openPal()}
+  else if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();save()}
+  else if(mod&&e.key==='Enter'){e.preventDefault();const v=curView();if(v==='request')send();else if(v==='workflow')runWorkflow();else if(v==='run')playRun()}
+  else if(mod&&e.key.toLowerCase()==='o'){e.preventDefault();go('welcome')}
+  else if(e.key==='Escape'){if(!$('#proj-menu').hidden){$('#proj-menu').hidden=true;$('#proj-btn').setAttribute('aria-expanded','false');$('#proj-btn').focus()}if($('#side').classList.contains('open')){$('#side').classList.remove('open');$('#menu-btn').focus()}}
+});
+document.addEventListener('click',e=>{if(!e.target.closest('#proj-menu,#proj-btn')&&!$('#proj-menu').hidden){$('#proj-menu').hidden=true;$('#proj-btn').setAttribute('aria-expanded','false')}});
+$$('[data-save]').forEach(b=>b.onclick=save);
+
+/* ---------- boot ---------- */
+applyPrefs();validate();initTabs($('[data-tabs=req]'));renderRequest();renderWorkflow();renderTimeline();renderDetail();renderScope();renderGlobals();
+go(localStorage.getItem('ap-view')||'workflow',{focus:false});
+if(document.fonts)document.fonts.ready.then(()=>{moveInd();refreshInks();drawLoops()});
+</script>
+</body>
+</html>

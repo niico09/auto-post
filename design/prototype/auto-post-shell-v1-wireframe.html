@@ -1,0 +1,870 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-density="comfortable" data-notes="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>auto-post — product shell wireframe</title>
+<style>
+:root{
+  --bg:oklch(98% .005 250);--surface:oklch(100% 0 0);--surface-2:oklch(96% .006 240);
+  --fg:oklch(22% .02 240);--muted:oklch(46% .018 240);--border:oklch(90% .008 240);--border-strong:oklch(74% .012 240);
+  --hover:oklch(91% .008 240);--fg-hover:oklch(34% .02 240);
+  --accent:oklch(58% .16 145);--accent-ink:oklch(40% .12 145);--accent-tint:oklch(95% .04 145);
+  --focus:oklch(22% .02 240);
+  --font-display:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',system-ui,sans-serif;
+  --font-body:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',system-ui,sans-serif;
+  --font-mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,Menlo,monospace;
+  --ctl:32px;--pad:16px;--gap:12px;--fs:14px;--radius:6px;
+}
+[data-theme=dark]{
+  --bg:oklch(17% .014 245);--surface:oklch(21% .015 245);--surface-2:oklch(24% .015 245);
+  --fg:oklch(94% .008 240);--muted:oklch(74% .014 240);--border:oklch(31% .015 245);--border-strong:oklch(48% .015 245);
+  --hover:oklch(31% .016 245);--fg-hover:oklch(82% .01 240);
+  --accent:oklch(72% .17 145);--accent-ink:oklch(84% .14 145);--accent-tint:oklch(30% .06 145);
+  --focus:oklch(94% .008 240);color-scheme:dark;
+}
+[data-density=compact]{--ctl:26px;--pad:10px;--gap:8px;--fs:13px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:var(--fs)/1.45 var(--font-body);background:var(--bg);color:var(--fg);font-variant-numeric:tabular-nums}
+h1,h2,h3{font-family:var(--font-display);margin:0;letter-spacing:-.01em}
+h1{font-size:20px;font-weight:650}h2{font-size:13px;font-weight:650}h3{font-size:13px;font-weight:600}
+h1:focus{outline:none}
+code,.mono,kbd,pre,input.mono{font-family:var(--font-mono);font-size:.92em}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-60px;z-index:50;background:var(--fg);color:var(--bg);padding:8px 12px;border-radius:var(--radius)}
+.skip:focus{top:8px}
+.ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.muted{color:var(--muted)}
+/* controls */
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:max(24px,var(--ctl));padding:0 12px;border:1px solid var(--border-strong);background:var(--surface);color:var(--fg);border-radius:var(--radius);font:inherit;font-weight:550;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn-primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.btn-primary:hover{background:var(--fg-hover);border-color:var(--fg-hover)}
+.btn-ghost{border-color:transparent;background:transparent}
+.btn-ghost:hover{background:var(--hover)}
+.btn-icon{padding:0;width:max(28px,var(--ctl));justify-content:center}
+.btn[aria-pressed=true]{background:var(--hover);border-color:var(--fg)}
+kbd{border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px;color:var(--muted);background:var(--surface)}
+.btn-primary kbd{background:transparent;color:inherit;border-color:currentColor;opacity:.85}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--radius);min-height:max(24px,var(--ctl));padding:0 8px}
+input:hover,select:hover{border-color:var(--fg)}
+label{font-weight:550}
+.field-err{display:flex;gap:4px;align-items:center;font-size:12px;margin-top:4px;font-weight:600}
+/* status */
+.m{display:inline-block;min-width:46px;text-align:center;font:650 11px/18px var(--font-mono);border:1px solid var(--border-strong);border-radius:4px;padding:0 4px;background:var(--surface)}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:650;padding:1px 8px;border-radius:999px;white-space:nowrap;border:1px solid var(--border-strong)}
+.pill .ico{width:13px;height:13px;stroke-width:2.6}
+.ok{background:var(--accent-tint);color:var(--accent-ink);border-color:transparent}
+.err{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.warn{border-style:dashed}
+.pin{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--fg);font:700 10px var(--font-mono);background:var(--surface);flex:none;vertical-align:middle}
+[data-notes=off] .pin,[data-notes=off] .notes{display:none}
+/* shell */
+.app{display:grid;grid-template-columns:264px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;height:100vh}
+.top{grid-column:1/-1;display:flex;align-items:center;gap:var(--gap);padding:8px var(--pad);border-bottom:1px solid var(--border);background:var(--surface)}
+.logo{display:flex;align-items:center;gap:8px;font:700 15px var(--font-mono);letter-spacing:-.02em;margin-right:8px}
+.logo b{display:grid;place-items:center;width:24px;height:24px;border-radius:5px;background:var(--fg);color:var(--bg);font-size:12px}
+.crumbs{font:12px var(--font-mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.palette-btn{flex:1;max-width:420px;margin:0 auto;justify-content:space-between;color:var(--muted);font-weight:450}
+.top-tools{display:flex;align-items:center;gap:6px}
+.env{display:flex;align-items:center;gap:6px;font-size:12px}
+.side{grid-row:2;overflow:auto;border-right:1px solid var(--border);background:var(--surface);padding:var(--pad) 10px;display:flex;flex-direction:column;gap:14px}
+.side h2{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);display:flex;justify-content:space-between;align-items:center;padding:0 6px;margin-bottom:4px}
+.side ul{list-style:none;margin:0;padding:0}
+.nav-item{display:flex;align-items:center;gap:8px;width:100%;min-height:max(28px,var(--ctl));padding:0 6px;border:0;border-radius:var(--radius);background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer;text-decoration:none}
+.nav-item:hover{background:var(--hover)}
+.nav-item[aria-current]{background:var(--hover);font-weight:650;box-shadow:inset 2px 0 0 var(--fg)}
+.nav-item .end{margin-left:auto;display:flex;gap:4px;align-items:center}
+.proj{justify-content:space-between;border:1px solid var(--border-strong);font-weight:600}
+.menu{position:absolute;z-index:30;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 28px oklch(0% 0 0/.16);padding:4px;min-width:230px}
+.hist small{color:var(--muted);font-size:11px}
+main{grid-row:2;overflow:auto;min-width:0}
+.statusbar{grid-column:1/-1;display:flex;gap:16px;align-items:center;justify-content:space-between;padding:4px var(--pad);border-top:1px solid var(--border);background:var(--surface);font-size:12px}
+.statusbar .hints{display:flex;gap:14px;color:var(--muted)}
+.menu-btn{display:none}
+/* views */
+.view{padding:var(--pad) calc(var(--pad) + 4px) 32px;display:flex;flex-direction:column;gap:var(--gap)}
+.view-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.view-head .actions{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.path{font:12px var(--font-mono);color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;min-width:0}
+.panel-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);min-height:40px}
+.panel-body{padding:12px}
+.seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius);padding:2px;gap:2px}
+.seg button{border:0;background:none;color:var(--fg);font:inherit;font-weight:550;padding:0 10px;min-height:max(24px,calc(var(--ctl) - 6px));border-radius:4px;cursor:pointer}
+.seg button:hover{background:var(--hover)}
+.seg button[aria-pressed=true],.seg button[aria-selected=true]{background:var(--fg);color:var(--bg)}
+[role=tablist].tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);padding:0 8px}
+.tabs [role=tab]{border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:0 10px;min-height:max(32px,var(--ctl));border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;display:flex;gap:6px;align-items:center}
+.tabs [role=tab]:hover{color:var(--fg);background:var(--hover)}
+.tabs [role=tab][aria-selected=true]{color:var(--fg);border-bottom-color:var(--fg)}
+.count{font:11px var(--font-mono);border:1px solid var(--border-strong);border-radius:999px;padding:0 5px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:650}
+td input{width:100%}
+.notes{border:1px dashed var(--border-strong);border-radius:8px;padding:12px 14px;font-size:13px}
+.notes h2{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.notes ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px 20px}
+.notes li{display:flex;gap:8px}
+/* workflow */
+.wf-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:var(--gap);align-items:start}
+.pipeline{padding:16px 16px 20px}
+.io{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;margin-bottom:10px}
+.steps{list-style:none;margin:0;padding:0;max-width:760px}
+.step-wrap{display:grid;grid-template-columns:minmax(0,1fr) 168px}
+.connector{height:26px;margin-left:27px;border-left:2px solid var(--border-strong)}
+.step{border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);padding:10px 12px;display:flex;flex-direction:column;gap:8px;cursor:pointer}
+.step:hover{border-color:var(--fg)}
+.step.is-selected{outline:2px solid var(--fg);outline-offset:-1px}
+.step.has-error{border-style:dashed;border-width:2px}
+.step-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.step-n{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--surface-2);border:1px solid var(--border-strong);font:650 11px var(--font-mono)}
+.step-id{border:0;background:none;color:var(--fg);font:650 14px var(--font-mono);padding:2px 4px;cursor:pointer;min-height:24px}
+.kind{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.kind code{color:var(--fg)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.row-label{font:11px var(--font-mono);color:var(--muted);width:68px}
+.chip{display:inline-flex;align-items:center;gap:4px;font:12px var(--font-mono);border:1px solid var(--border);background:var(--surface-2);border-radius:5px;padding:1px 7px}
+.chip i{font-style:normal;color:var(--muted)}
+.chip.bad{border:1.5px dashed var(--fg);background:var(--surface);font-weight:650}
+.flag{display:inline-flex;align-items:center;gap:4px;font:600 12px var(--font-mono);border:1px solid var(--fg);border-radius:5px;padding:1px 7px}
+.nested{border-left:2px solid var(--border);margin-left:4px;padding-left:10px;font-size:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.loop-col{position:relative}
+.loop{position:absolute;left:0;top:22px;bottom:22px;width:34px;border:2px dashed var(--fg);border-left:0;border-radius:0 14px 14px 0}
+.loop::before{content:'';position:absolute;left:-6px;top:-8px;border:7px solid transparent;border-right:9px solid var(--fg);border-left:0}
+.loop-label{position:absolute;left:44px;top:50%;translate:0 -50%;font:12px/1.5 var(--font-mono);background:var(--surface);border:1px solid var(--border-strong);border-radius:6px;padding:6px 8px;width:118px}
+.loop-label b{display:block;font-weight:700}
+.add-step{margin-top:12px}
+.code{list-style:none;margin:0;padding:12px 0;font:12.5px/1.6 var(--font-mono);overflow:auto;counter-reset:ln;max-height:70vh}
+.code li{counter-increment:ln;padding:0 12px 0 0;white-space:pre;display:flex}
+.code li::before{content:counter(ln);width:44px;text-align:right;padding-right:14px;color:var(--muted);flex:none}
+.code li.hl{background:var(--hover);box-shadow:inset 3px 0 0 var(--fg)}
+.insp section{padding:12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
+.insp section:last-child{border-bottom:0}
+.bind{display:grid;gap:4px}
+.bind label{font:600 12px var(--font-mono);display:flex;justify-content:space-between}
+.bind label span{font:500 11px var(--font-body);color:var(--muted)}
+.combo{position:relative}
+.combo input{width:100%}
+.combo [role=listbox]{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;list-style:none;margin:0;padding:4px;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;box-shadow:0 8px 24px oklch(0% 0 0/.14);max-height:240px;overflow:auto}
+.combo [role=option]{font:12px var(--font-mono);padding:4px 8px;border-radius:4px;cursor:pointer;min-height:24px;display:flex;align-items:center}
+.combo [role=option][aria-selected=true]{background:var(--fg);color:var(--bg)}
+.combo .grp{font:650 10px var(--font-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:6px 8px 2px}
+.rule{display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center;font-size:12px}
+.gate{display:flex;gap:8px;align-items:center;font-size:13px;border:1.5px dashed var(--fg);border-radius:8px;padding:8px 12px}
+/* request */
+.urlbar{display:flex;gap:8px}
+.urlbar input{flex:1;min-width:0}
+.req-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--gap);align-items:start}
+.resp-meta{display:flex;gap:14px;align-items:center;font-size:12px}
+.tree{font:12.5px/1.75 var(--font-mono);padding:12px;margin:0;list-style:none}
+.tree ul{list-style:none;margin:0;padding-left:18px}
+.jv{border:1px dashed transparent;background:none;color:var(--fg);font:inherit;padding:0 4px;border-radius:4px;cursor:pointer;min-height:24px}
+.jv:hover,.jv[aria-pressed=true]{border-color:var(--fg);background:var(--hover)}
+.extract-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--surface-2);font-size:12px}
+.empty{padding:28px 16px;text-align:center;color:var(--muted);display:grid;gap:8px;justify-items:center}
+/* run */
+.run-grid{display:grid;grid-template-columns:300px minmax(0,1fr) 300px;gap:var(--gap);align-items:start}
+.timeline{list-style:none;margin:0;padding:8px}
+.tl{position:relative;padding-left:22px}
+.tl::before{content:'';position:absolute;left:9px;top:0;bottom:0;border-left:2px solid var(--border-strong)}
+.tl.recovery{margin-left:18px}
+.tl.recovery::before{border-left-style:dashed}
+.tl button{width:100%;text-align:left;border:1px solid transparent;background:none;color:var(--fg);font:inherit;padding:6px 8px;border-radius:6px;cursor:pointer;display:grid;gap:2px}
+.tl button:hover{background:var(--hover)}
+.tl button[aria-current=true]{border-color:var(--fg);background:var(--surface-2)}
+.tl .dot{position:absolute;left:2px;top:10px;width:16px;height:16px;border-radius:50%;background:var(--surface);border:2px solid var(--fg);display:grid;place-items:center}
+.tl .dot .ico{width:10px;height:10px;stroke-width:3}
+.tl.pending .dot{border-style:dashed;border-color:var(--border-strong)}
+.tl.pending button{color:var(--muted)}
+.tl-line{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tl small{color:var(--muted);font-size:12px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;font:12px var(--font-mono);margin:0}
+.kv dt{color:var(--muted)}.kv dd{margin:0;word-break:break-all}
+pre.body{margin:0;padding:10px;background:var(--surface-2);border-radius:6px;font-size:12px;overflow:auto;white-space:pre-wrap}
+.scrub{display:grid;gap:4px}
+.scrub input{padding:0;width:100%}
+.diff{font:10px var(--font-body);font-weight:700;text-transform:uppercase;border:1px solid var(--fg);border-radius:3px;padding:0 3px;margin-left:4px}
+/* globals / problems / welcome */
+.secret-cell{display:flex;gap:6px;align-items:center}
+.inherit{color:var(--muted);font-style:italic;font-size:12px}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.welcome{max-width:880px;margin:24px auto;display:grid;gap:20px}
+.welcome-cta{display:flex;gap:10px;flex-wrap:wrap}
+.anatomy{font:13px/1.7 var(--font-mono);margin:0;white-space:pre}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+/* palette */
+dialog{border:1px solid var(--border-strong);border-radius:10px;padding:0;width:min(560px,92vw);background:var(--surface);color:var(--fg);box-shadow:0 20px 60px oklch(0% 0 0/.3)}
+dialog::backdrop{background:oklch(15% .01 245/.45)}
+.pal-in{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--border)}
+.pal-in input{flex:1;border:0;font-size:15px}
+.pal-in input:focus-visible{outline:none}
+#pal-list{list-style:none;margin:0;padding:6px;max-height:340px;overflow:auto}
+#pal-list li{display:flex;gap:10px;align-items:center;padding:6px 10px;border-radius:6px;cursor:pointer;min-height:32px}
+#pal-list li[aria-selected=true]{background:var(--fg);color:var(--bg)}
+#pal-list li small{margin-left:auto;opacity:.75;font-size:11px}
+@media (prefers-reduced-motion:no-preference){.tl .dot,.step,.btn{transition:background .15s,border-color .15s}}
+@media (max-width:1280px){.run-grid{grid-template-columns:280px minmax(0,1fr)}.scope-col{grid-column:1/-1}.req-grid{grid-template-columns:1fr}}
+@media (max-width:1100px){.wf-grid{grid-template-columns:1fr}}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr}.menu-btn{display:inline-flex}
+  .side{position:fixed;inset:49px auto 0 0;width:280px;z-index:40;transform:translateX(-100%);box-shadow:4px 0 24px oklch(0% 0 0/.2)}
+  .side:not(.open){visibility:hidden}.side.open{transform:none}.crumbs,.env span,.statusbar .hints{display:none}
+  .run-grid,.two{grid-template-columns:1fr}.step-wrap{grid-template-columns:minmax(0,1fr) 140px}
+}
+@media (max-width:560px){.palette-btn span.lbl{display:none}.palette-btn{flex:none}.step-wrap{grid-template-columns:1fr}.loop-col{min-height:96px;margin-left:28px}.loop{top:-8px;bottom:auto;height:70px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM3 3l18 18"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+  <symbol id="i-jump" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to main content</a>
+<div class="app">
+<header class="top" role="banner" data-od-id="top-bar">
+  <button class="btn btn-ghost btn-icon menu-btn" id="menu-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="side"><svg class="ico"><use href="#i-rows"/></svg></button>
+  <div class="logo"><b aria-hidden="true">ap</b>auto-post</div>
+  <div class="crumbs" id="crumbs" aria-label="Current file">examples/basic</div>
+  <button class="btn palette-btn" id="palette-btn" data-od-id="palette-trigger" aria-keyshortcuts="Control+K"><span style="display:flex;gap:8px;align-items:center"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search files, run commands…</span></span><kbd>Ctrl K</kbd></button>
+  <div class="top-tools">
+    <label class="env" for="env-select"><span>Environment</span>
+      <select id="env-select" data-od-id="env-select"><option>local</option><option>staging</option><option>production</option></select></label>
+    <button class="btn" id="validate-btn" data-od-id="validate-btn" aria-describedby="validate-desc"><svg class="ico"><use href="#i-x"/></svg><span>2 problems</span></button>
+    <span class="sr-only" id="validate-desc">Validates every file in the project. Opens the Problems panel when issues are found.</span>
+    <span class="pin" aria-hidden="true">3</span>
+    <button class="btn btn-ghost btn-icon" id="theme-btn" aria-pressed="false" aria-label="Dark theme"><svg class="ico"><use href="#i-sun"/></svg></button>
+    <button class="btn btn-ghost btn-icon" id="density-btn" aria-pressed="false" aria-label="Compact density"><svg class="ico"><use href="#i-rows"/></svg></button>
+    <button class="btn btn-ghost" id="notes-btn" aria-pressed="true"><svg class="ico"><use href="#i-note"/></svg>Notes</button>
+  </div>
+</header>
+
+<nav class="side" id="side" aria-label="Project" data-od-id="sidebar">
+  <div style="position:relative">
+    <button class="nav-item proj" id="proj-btn" aria-haspopup="true" aria-expanded="false" aria-controls="proj-menu" data-od-id="project-switcher">
+      <span style="display:flex;gap:8px;align-items:center"><svg class="ico"><use href="#i-folder"/></svg><span class="mono">examples/basic</span></span><svg class="ico"><use href="#i-down"/></svg></button>
+    <div class="menu" id="proj-menu" hidden>
+      <button class="nav-item" aria-current="true" data-go="workflow"><svg class="ico"><use href="#i-check"/></svg><span class="mono">examples/basic</span></button>
+      <button class="nav-item" data-go="welcome"><svg class="ico"><use href="#i-folder"/></svg>Open project folder…</button>
+      <button class="nav-item" data-go="welcome"><svg class="ico"><use href="#i-file"/></svg>Welcome screen</button>
+    </div>
+  </div>
+  <div>
+    <h2 id="h-req">Requests <span class="pin" aria-hidden="true">2</span></h2>
+    <ul aria-labelledby="h-req" data-od-id="tree-requests">
+      <li><button class="nav-item" data-go="request" data-req="login"><span class="m">POST</span><span class="mono">login</span></button></li>
+      <li><button class="nav-item" data-go="request" data-req="get_profile"><span class="m">GET</span><span class="mono">get_profile</span></button></li>
+      <li><button class="nav-item" data-go="request" data-req="refresh"><span class="m">POST</span><span class="mono">refresh</span></button></li>
+    </ul>
+  </div>
+  <div>
+    <h2 id="h-wf">Workflows</h2>
+    <ul aria-labelledby="h-wf" data-od-id="tree-workflows">
+      <li><button class="nav-item" data-go="workflow" data-wf="login"><span class="m">FLOW</span><span class="mono">login</span><span class="end muted" id="wfc-login">1 step</span></button></li>
+      <li><button class="nav-item" data-go="workflow" data-wf="profile"><span class="m">FLOW</span><span class="mono">profile</span><span class="end" id="wfc-profile"></span></button></li>
+    </ul>
+  </div>
+  <div>
+    <h2 id="h-proj">Project</h2>
+    <ul aria-labelledby="h-proj">
+      <li><button class="nav-item" data-go="globals" data-od-id="nav-globals"><svg class="ico"><use href="#i-globe"/></svg>Globals &amp; environments</button></li>
+      <li><button class="nav-item" data-go="problems" data-od-id="nav-problems"><svg class="ico"><use href="#i-alert"/></svg>Problems<span class="end" id="nav-prob-count"></span></button></li>
+    </ul>
+  </div>
+  <div class="hist">
+    <h2 id="h-runs">Run history</h2>
+    <ul aria-labelledby="h-runs" data-od-id="run-history">
+      <li><button class="nav-item" data-go="run"><span class="pill ok"><svg class="ico"><use href="#i-check"/></svg>Passed</span><span><span class="mono">#42 profile</span><br><small>recovered 1× · 2 min ago</small></span></button></li>
+      <li><button class="nav-item" data-go="run" data-run-old><span class="pill err"><svg class="ico"><use href="#i-x"/></svg>Failed</span><span><span class="mono">#41 profile</span><br><small>401 on me · 1 h ago</small></span></button></li>
+      <li><button class="nav-item" data-go="run" data-run-old><span class="pill ok"><svg class="ico"><use href="#i-check"/></svg>Passed</span><span><span class="mono">#40 login</span><br><small>yesterday</small></span></button></li>
+    </ul>
+  </div>
+</nav>
+
+<main id="main" tabindex="-1">
+<!-- WELCOME -->
+<section class="view" data-view="welcome" aria-labelledby="h1-welcome" hidden data-od-id="view-welcome">
+  <div class="welcome">
+    <div>
+      <h1 id="h1-welcome" tabindex="-1" style="font-size:26px">Open an auto-post project</h1>
+      <p class="muted" style="max-width:56ch">A project is a folder of plain JSON files. Requests describe one HTTP call; workflows chain them, pass values between steps and recover from failures.</p>
+    </div>
+    <div class="welcome-cta">
+      <button class="btn btn-primary" data-od-id="cta-open-folder" id="open-folder"><svg class="ico"><use href="#i-folder"/></svg>Open project folder… <kbd>Ctrl O</kbd></button>
+      <button class="btn" data-go="workflow" data-wf="profile" data-od-id="cta-example">Start from example <span class="mono">examples/basic</span></button>
+      <span class="pin" aria-hidden="true">1</span>
+    </div>
+    <div class="two">
+      <div class="panel"><div class="panel-head"><h2>Project anatomy</h2></div>
+<pre class="anatomy panel-body" aria-label="Folder structure">my-api/
+├── globals.json      shared values: base_url, token…
+├── requests/
+│   ├── login.json    one HTTP call + inputs/outputs
+│   └── get_profile.json
+└── workflows/
+    └── profile.json  ordered steps, bindings, on_status</pre></div>
+      <div class="panel"><div class="panel-head"><h2>Recent projects</h2></div>
+        <div class="empty"><svg class="ico" style="width:24px;height:24px"><use href="#i-clock"/></svg><span>No recent projects yet. Projects you open will appear here.</span></div></div>
+    </div>
+    <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — first run</h2><ol>
+      <li><span class="pin">1</span><span>One primary action (open a folder); the example is secondary. Both are reachable with Tab from the skip link in two stops.</span></li>
+      <li><span class="pin">2</span><span>The anatomy block teaches the file model before any UI: requests, workflows and globals map 1:1 to files on disk.</span></li>
+    </ol></aside>
+  </div>
+</section>
+
+<!-- REQUEST -->
+<section class="view" data-view="request" aria-labelledby="h1-request" hidden data-od-id="view-request">
+  <div class="view-head">
+    <h1 id="h1-request" tabindex="-1" class="mono">get_profile</h1><span class="path" id="req-path">requests/get_profile.json</span>
+    <div class="actions"><button class="btn" data-save><svg class="ico"><use href="#i-file"/></svg>Save <kbd>Ctrl S</kbd></button></div>
+  </div>
+  <form class="urlbar" id="urlbar" data-od-id="url-bar">
+    <label class="sr-only" for="req-method">Method</label>
+    <select id="req-method" class="mono" style="font-weight:650"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option></select>
+    <label class="sr-only" for="req-url">URL</label>
+    <input id="req-url" class="mono" spellcheck="false">
+    <button class="btn btn-primary" type="submit" data-od-id="send-btn" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-up"/></svg>Send <kbd>Ctrl ↵</kbd></button>
+    <span class="pin" aria-hidden="true">1</span>
+  </form>
+  <div class="req-grid">
+    <div class="panel" data-od-id="request-config">
+      <div class="tabs" role="tablist" aria-label="Request parts" data-tabs="req">
+        <button role="tab" id="t-params" aria-controls="p-params">Params</button>
+        <button role="tab" id="t-headers" aria-controls="p-headers">Headers <span class="count" id="c-headers"></span></button>
+        <button role="tab" id="t-body" aria-controls="p-body">Body</button>
+        <button role="tab" id="t-inputs" aria-controls="p-inputs">Inputs <span class="count" id="c-inputs"></span></button>
+        <button role="tab" id="t-outputs" aria-controls="p-outputs">Outputs <span class="count" id="c-outputs"></span></button>
+      </div>
+      <div role="tabpanel" id="p-params" aria-labelledby="t-params" tabindex="0"><div class="empty"><span>No query parameters.</span><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>Add parameter</button></div></div>
+      <div role="tabpanel" id="p-headers" aria-labelledby="t-headers" tabindex="0"></div>
+      <div role="tabpanel" id="p-body" aria-labelledby="t-body" tabindex="0"></div>
+      <div role="tabpanel" id="p-inputs" aria-labelledby="t-inputs" tabindex="0"></div>
+      <div role="tabpanel" id="p-outputs" aria-labelledby="t-outputs" tabindex="0"></div>
+    </div>
+    <div class="panel" data-od-id="response-panel" aria-labelledby="h-resp">
+      <div class="panel-head"><h2 id="h-resp">Response</h2><div class="resp-meta" id="resp-meta" style="margin-left:auto"></div></div>
+      <div id="resp-body"></div>
+    </div>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — request editor</h2><ol>
+    <li><span class="pin">1</span><span>Send works from anywhere in the editor with Ctrl+Enter; the hint lives on the button so it is discoverable, not memorised.</span></li>
+    <li><span class="pin">2</span><span>Method badges are text (GET, POST), never color-coded, so they survive grayscale, color blindness and screen readers.</span></li>
+    <li><span class="pin">3</span><span>Every JSON value in the response is a button. Activating it proposes an extractor with its <code>$.path</code> — the fastest way to declare outputs.</span></li>
+    <li><span class="pin">4</span><span>Templates may only read <code>{{inputs.*}}</code>. The Inputs tab states this rule where it applies instead of failing later in validation.</span></li>
+  </ol></aside>
+</section>
+
+<!-- WORKFLOW -->
+<section class="view" data-view="workflow" aria-labelledby="h1-workflow" data-od-id="view-workflow">
+  <div class="view-head">
+    <h1 id="h1-workflow" tabindex="-1" class="mono">profile</h1><span class="path" id="wf-path">workflows/profile.json</span>
+    <div class="seg" role="group" aria-label="Editor mode" data-od-id="mode-toggle">
+      <button aria-pressed="true" data-mode="visual">Visual</button><button aria-pressed="false" data-mode="json">JSON</button>
+    </div>
+    <div class="actions">
+      <button class="btn" data-save><svg class="ico"><use href="#i-file"/></svg>Save <kbd>Ctrl S</kbd></button>
+      <button class="btn btn-primary" id="run-wf" data-od-id="run-workflow-btn" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-play"/></svg>Run workflow <kbd>Ctrl ↵</kbd></button>
+    </div>
+  </div>
+  <div class="gate" id="gate" role="alert" hidden></div>
+  <div class="wf-grid">
+    <div class="panel">
+      <div class="pipeline" id="pipeline" data-od-id="step-pipeline"></div>
+      <ol class="code" id="wf-json" aria-label="Workflow JSON" tabindex="0" hidden></ol>
+    </div>
+    <aside class="panel insp" id="inspector" aria-labelledby="h-insp" data-od-id="step-inspector"></aside>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — workflow builder</h2><ol>
+    <li><span class="pin">4</span><span>The recovery loop is drawn as a dashed return edge <em>and</em> spelled out in text: “on_status 401 → run login → retry ×1”. The inspector exposes the same rule as form fields.</span></li>
+    <li><span class="pin">5</span><span>Binding chips read in data-flow order: <code>globals.token → token</code> (source, then the step input it fills).</span></li>
+    <li><span class="pin">6</span><span>Bindings use an ARIA 1.2 combobox grouped by scope. Only scopes visible at that position are offered: step <code>me</code> can read <code>steps.session</code> but never a later step.</span></li>
+    <li><span class="pin">7</span><span>Errors are dashed borders + ✕ icon + message — no red required. Run is blocked with an explanation and a link, not a disabled button with no reason.</span></li>
+    <li><span class="pin">8</span><span>JSON is the source of truth; Visual edits rewrite the same file, so switching modes never loses work.</span></li>
+  </ol></aside>
+</section>
+
+<!-- RUN -->
+<section class="view" data-view="run" aria-labelledby="h1-run" hidden data-od-id="view-run">
+  <div class="view-head">
+    <h1 id="h1-run" tabindex="-1">Run <span class="mono">#42 · profile</span></h1>
+    <span class="pill ok" id="run-pill"><svg class="ico"><use href="#i-check"/></svg>Passed · recovered 1×</span>
+    <span class="muted" style="font-size:12px">14:02:11 · <span id="run-total">522 ms</span> · env local · saved version</span>
+    <div class="actions"><button class="btn btn-primary" id="rerun" aria-keyshortcuts="Control+Enter"><svg class="ico"><use href="#i-loop"/></svg>Re-run <kbd>Ctrl ↵</kbd></button></div>
+  </div>
+  <div class="run-grid">
+    <div style="display:grid;gap:var(--gap)">
+      <div class="panel" data-od-id="run-timeline"><div class="panel-head"><h2 id="h-tl">Timeline</h2><span class="pin" aria-hidden="true">1</span></div>
+        <ol class="timeline" id="timeline" aria-labelledby="h-tl"></ol></div>
+      <div class="panel" data-od-id="run-outputs"><div class="panel-head"><h2>Final outputs</h2><button class="btn btn-ghost" style="margin-left:auto" id="copy-out">Copy JSON</button></div>
+        <div class="panel-body"><pre class="body" id="outputs"></pre></div></div>
+    </div>
+    <div class="panel" data-od-id="run-step-detail" aria-labelledby="h-detail">
+      <div class="panel-head"><h2 id="h-detail">Step detail</h2><span class="pin" aria-hidden="true">2</span></div>
+      <div class="panel-body" id="detail" style="display:grid;gap:14px"></div>
+    </div>
+    <aside class="panel scope-col" aria-labelledby="h-scope" data-od-id="scope-inspector">
+      <div class="panel-head"><h2 id="h-scope">Scope inspector</h2><span class="pin" aria-hidden="true">3</span></div>
+      <div class="panel-body" style="display:grid;gap:12px">
+        <div class="scrub"><label for="scrub">Point in time</label><input type="range" id="scrub" min="1" max="5" value="2"><span class="muted" id="scrub-label" style="font-size:12px"></span></div>
+        <div id="scope"></div>
+      </div>
+    </aside>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — run view</h2><ol>
+    <li><span class="pin">1</span><span>Recovery is nested and indented under the failing step with a dashed rail, so the 401 → login → retry story reads top to bottom.</span></li>
+    <li><span class="pin">2</span><span>Authorization, Cookie and secret globals print as <code>***</code> in every log and detail view.</span></li>
+    <li><span class="pin">3</span><span>The time scrubber is a native range input (arrow keys, aria-valuetext). Token changes show as revisions (rev 1 → rev 2) without exposing the value.</span></li>
+    <li><span class="pin">4</span><span>Progress is announced through a polite aria-live status bar. With reduced motion, steps update instantly instead of animating.</span></li>
+  </ol></aside>
+</section>
+
+<!-- GLOBALS -->
+<section class="view" data-view="globals" aria-labelledby="h1-globals" hidden data-od-id="view-globals">
+  <div class="view-head">
+    <h1 id="h1-globals" tabindex="-1">Globals &amp; environments</h1><span class="path">globals.json</span>
+    <div class="actions"><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>Add variable</button><button class="btn btn-primary" data-save><svg class="ico"><use href="#i-file"/></svg>Save <kbd>Ctrl S</kbd></button></div>
+  </div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="globals-table">
+      <caption class="sr-only">Global variables with per-environment overrides</caption>
+      <thead><tr><th scope="col">Key</th><th scope="col">Base value</th><th scope="col">staging</th><th scope="col">production</th><th scope="col">Secret</th><th scope="col">Written by</th></tr></thead>
+      <tbody id="globals-body"></tbody>
+    </table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — globals</h2><ol>
+    <li><span class="pin">1</span><span>Empty override cells say “inherits base” in text, so an absent value is never confused with an empty string.</span></li>
+    <li><span class="pin">2</span><span>Secret is a real checkbox; reveal is a separate toggle button with aria-pressed and a specific label (“Reveal password”).</span></li>
+    <li><span class="pin">3</span><span>“Written by” surfaces which workflow steps mutate a global via <code>set_global</code>, making shared state traceable.</span></li>
+  </ol></aside>
+</section>
+
+<!-- PROBLEMS -->
+<section class="view" data-view="problems" aria-labelledby="h1-problems" hidden data-od-id="view-problems">
+  <div class="view-head">
+    <h1 id="h1-problems" tabindex="-1">Problems</h1><span class="muted" id="prob-summary"></span>
+    <div class="actions"><button class="btn btn-primary" id="revalidate"><svg class="ico"><use href="#i-loop"/></svg>Validate project</button></div>
+  </div>
+  <div class="filters" role="group" aria-label="Checks" id="checks" data-od-id="validation-checks"></div>
+  <div class="panel" style="overflow:auto">
+    <table data-od-id="problems-table"><caption class="sr-only">Validation problems</caption>
+      <thead><tr><th scope="col">Severity</th><th scope="col">Problem</th><th scope="col">Location</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+      <tbody id="prob-body"></tbody></table>
+  </div>
+  <aside class="notes" aria-label="Design notes"><h2><svg class="ico"><use href="#i-note"/></svg>Design notes — problems</h2><ol>
+    <li><span class="pin">1</span><span>Every check is listed, including the ones that pass, so “0 cycles” is visible confirmation rather than silence.</span></li>
+    <li><span class="pin">2</span><span>Jump to opens the JSON view, highlights the offending line and moves focus there. Locations use <code>file:line:col</code> like a compiler.</span></li>
+  </ol></aside>
+</section>
+</main>
+
+<footer class="statusbar" role="contentinfo">
+  <div role="status" aria-live="polite" id="live" data-od-id="live-region">Ready.</div>
+  <div class="hints" aria-hidden="true"><span><kbd>Ctrl K</kbd> Palette</span><span><kbd>Ctrl ↵</kbd> Send / Run</span><span><kbd>Ctrl S</kbd> Save</span><span><kbd>Esc</kbd> Close</span></div>
+</footer>
+</div>
+
+<dialog id="palette" aria-label="Command palette" data-od-id="command-palette">
+  <div class="pal-in"><svg class="ico"><use href="#i-search"/></svg>
+    <input id="pal-input" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search files and commands" placeholder="Type a file, command or step…"><kbd>Esc</kbd></div>
+  <ul id="pal-list" role="listbox" aria-label="Results"></ul>
+</dialog>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const icon=n=>`<svg class="ico"><use href="#i-${n}"/></svg>`;
+const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const live=$('#live');
+function announce(m){live.textContent='';setTimeout(()=>live.textContent=m,30)}
+
+/* ---------- domain data (examples/basic) ---------- */
+const GLOBALS={
+  base_url:{base:'https://api.example.com',staging:'https://staging.api.example.com',production:null,secret:false,by:''},
+  username:{base:'demo',staging:null,production:null,secret:false,by:''},
+  password:{base:'demo-password',staging:null,production:null,secret:true,by:''},
+  token:{base:'',staging:null,production:null,secret:true,by:'login › authenticate, profile › rotate'}
+};
+const REQ={
+  login:{method:'POST',url:'{{inputs.base_url}}/auth/login',headers:[['Content-Type','application/json']],
+    body:'{\n  "username": "{{inputs.username}}",\n  "password": "{{inputs.password}}"\n}',
+    inputs:[['base_url',true,''],['username',true,''],['password',true,'']],outputs:[['token','body','$.token']]},
+  get_profile:{method:'GET',url:'{{inputs.base_url}}/me',headers:[['Authorization','Bearer {{inputs.token}}'],['Accept','application/json']],
+    body:null,inputs:[['base_url',true,''],['token',true,'']],outputs:[['name','body','$.name'],['email','body','$.email']]},
+  refresh:{method:'POST',url:'{{inputs.base_url}}/auth/refresh',headers:[['Authorization','Bearer {{inputs.token}}']],
+    body:'{}',inputs:[['base_url',true,''],['token',true,'']],outputs:[['token','body','$.token']]}
+};
+const WF={
+  login:{inputs:{base_url:{},username:{},password:{}},locals:{},steps:[
+    {id:'authenticate',request:'login',with:{base_url:'inputs.base_url',username:'inputs.username',password:'inputs.password'},extract:{token:'token'},set_global:{token:'token'}}],
+    outputs:{token:'steps.authenticate.token'}},
+  profile:{inputs:{},locals:{},steps:[
+    {id:'session',workflow:'login',with:{base_url:'globals.base_url',username:'globals.username',password:'globals.password'}},
+    {id:'me',request:'get_profile',with:{base_url:'globals.base_url',token:'globals.token'},extract:{name:'name',email:'email'},on_status:{'401':{run:'login',then:'retry',max:1}}},
+    {id:'rotate',request:'refresh',with:{token:'steps.sesion.token'},extract:{token:'token'},set_global:{token:'token'}}],
+    outputs:{name:'steps.me.name',email:'steps.me.email',token:'globals.token'}}
+};
+let curReq='get_profile',curWf='profile',selStep='me',wfMode='visual',problems=[];
+
+/* ---------- scope + validation ---------- */
+const targetInputs=s=>s.request?REQ[s.request].inputs.filter(i=>i[1]).map(i=>i[0]):Object.keys(WF[s.workflow].inputs);
+const stepOutputs=s=>s.workflow?Object.keys(WF[s.workflow].outputs):Object.keys(s.extract||{});
+function scopeOptions(w,idx){
+  const wf=WF[w],o=[];
+  Object.keys(GLOBALS).forEach(k=>o.push(['globals','globals.'+k]));
+  Object.keys(wf.inputs).forEach(k=>o.push(['inputs','inputs.'+k]));
+  Object.keys(wf.locals).forEach(k=>o.push(['locals','locals.'+k]));
+  wf.steps.slice(0,idx).forEach(s=>stepOutputs(s).forEach(x=>o.push(['steps.'+s.id,`steps.${s.id}.${x}`])));
+  return o;
+}
+const jsonLines=w=>JSON.stringify(WF[w],null,2).split('\n');
+function validate(){
+  const out=[];
+  Object.keys(WF).forEach(w=>{
+    const lines=jsonLines(w),file=`workflows/${w}.json`,ids=new Set();
+    WF[w].steps.forEach((s,i)=>{
+      const idLine=lines.findIndex(l=>l.includes(`"id": "${s.id}"`));
+      if(ids.has(s.id))out.push({kind:'dup',msg:`Duplicate step id "${s.id}"`,file,w,step:s.id,line:idLine+1,col:7});ids.add(s.id);
+      const valid=new Set(scopeOptions(w,i).map(o=>o[1]));
+      targetInputs(s).forEach(inp=>{if(!s.with[inp])out.push({kind:'missing',msg:`Missing binding: required input "${inp}" of ${s.request?'request':'workflow'} "${s.request||s.workflow}" is not bound`,file,w,step:s.id,field:'with.'+inp,line:idLine+1,col:7})});
+      Object.entries(s.with).forEach(([k,v])=>{if(valid.has(v))return;
+        const last=v.split('.').pop(),near=[...valid].find(x=>x.endsWith('.'+last)&&x.split('.')[0]===v.split('.')[0]);
+        const ln=lines.findIndex(l=>l.includes(`"${v}"`));
+        out.push({kind:'unknown',msg:`Unknown reference "${v}"${near?` — did you mean "${near}"?`:''}`,file,w,step:s.id,field:'with.'+k,line:ln+1,col:lines[ln].indexOf('"'+v)+1})});
+      if(s.workflow===w)out.push({kind:'cycle',msg:`Cycle: workflow "${w}" calls itself`,file,w,step:s.id,line:idLine+1,col:7});
+    });
+  });
+  problems=out;updateBadges();renderProblems();return out;
+}
+function updateBadges(){
+  const n=problems.length,vb=$('#validate-btn');
+  vb.innerHTML=n?`${icon('x')}<span>${n} problem${n>1?'s':''}</span>`:`${icon('check')}<span>Valid</span>`;
+  vb.classList.toggle('ok',!n);
+  $('#nav-prob-count').innerHTML=n?`<span class="pill err">${icon('x')}${n}</span>`:`<span class="pill ok">${icon('check')}0</span>`;
+  const pn=problems.filter(p=>p.w==='profile').length;
+  $('#wfc-profile').innerHTML=pn?`<span class="pill err" aria-label="${pn} problems">${icon('x')}${pn}</span>`:'<span class="muted">3 steps</span>';
+}
+
+/* ---------- routing ---------- */
+const views=$$('.view');
+function go(view,{focus=true,req,wf}={}){
+  if(req){curReq=req;renderRequest()}
+  if(wf&&wf!==curWf){curWf=wf;selStep=WF[wf].steps[WF[wf].steps.length>1?1:0].id;renderWorkflow()}
+  views.forEach(v=>v.hidden=v.dataset.view!==view);
+  $$('.side [data-go]').forEach(b=>{
+    if(b.closest('.menu'))return;
+    let m=b.dataset.go===view&&!('runOld' in b.dataset);
+    if(m&&b.dataset.req)m=b.dataset.req===curReq;
+    if(m&&b.dataset.wf)m=b.dataset.wf===curWf;
+    m?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  });
+  const crumb={welcome:'—',request:`examples/basic / requests / ${curReq}.json`,workflow:`examples/basic / workflows / ${curWf}.json`,run:'examples/basic / runs / 42',globals:'examples/basic / globals.json',problems:'examples/basic / problems'}[view];
+  $('#crumbs').textContent=crumb;
+  localStorage.setItem('ap-view',view);
+  $('#side').classList.remove('open');$('#menu-btn').setAttribute('aria-expanded','false');$('#proj-menu').hidden=true;
+  if(focus){const h=$(`[data-view=${view}] h1`);h&&h.focus()}
+}
+const curView=()=>views.find(v=>!v.hidden)?.dataset.view;
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-go]');if(!b)return;
+  if('runOld' in b.dataset){announce('Older runs are not included in this wireframe. Showing run #42.')}
+  go(b.dataset.go,{req:b.dataset.req,wf:b.dataset.wf});
+});
+
+/* ---------- request editor ---------- */
+const RESP={status:200,text:'OK',ms:58,size:'312 B',headers:[['Content-Type','application/json'],['Cache-Control','no-store']],
+  body:{id:1042,name:'Demo User',email:'demo@example.com',plan:{tier:'free',seats:1},roles:['viewer']}};
+let respShown={get_profile:true};
+function renderRequest(){
+  const r=REQ[curReq];
+  $('#h1-request').textContent=curReq;$('#req-path').textContent=`requests/${curReq}.json`;
+  $('#req-method').value=r.method;$('#req-url').value=r.url;
+  $('#c-headers').textContent=r.headers.length;$('#c-inputs').textContent=r.inputs.length;$('#c-outputs').textContent=r.outputs.length;
+  $('#p-headers').innerHTML=`<table><thead><tr><th scope="col">Header</th><th scope="col">Value</th></tr></thead><tbody>${r.headers.map(h=>`<tr><td class="mono">${esc(h[0])}</td><td class="mono">${esc(h[1])}</td></tr>`).join('')}</tbody></table><div class="panel-body muted" style="font-size:12px">${icon('eyeoff')} Authorization and Cookie values are printed as <code>***</code> in run logs.</div>`;
+  $('#p-body').innerHTML=r.body===null?`<div class="empty"><span><b class="mono">${r.method}</b> requests have no body.</span><span>Switch the method to POST, PUT or PATCH to edit a JSON body.</span></div>`:`<div class="panel-body"><label for="body-ta" class="sr-only">JSON body</label><textarea id="body-ta" class="mono" rows="7" style="width:100%;padding:8px">${esc(r.body)}</textarea></div>`;
+  $('#p-inputs').innerHTML=`<div class="panel-body" style="font-size:12px;display:flex;gap:8px;align-items:center"><span class="pin" aria-hidden="true">4</span>Templates in a request can only read <code>{{inputs.*}}</code>. Inputs are required unless they have a default.</div><table><thead><tr><th scope="col">Input</th><th scope="col">Required</th><th scope="col">Default</th></tr></thead><tbody>${r.inputs.map(i=>`<tr><td class="mono">${i[0]}</td><td>${i[1]?'Required':'Optional'}</td><td class="inherit">${i[2]||'none'}</td></tr>`).join('')}</tbody></table>`;
+  $('#p-outputs').innerHTML=`<table><thead><tr><th scope="col">Output</th><th scope="col">From</th><th scope="col">Path</th></tr></thead><tbody>${r.outputs.map(o=>`<tr><td class="mono">${o[0]}</td><td>${o[1]}</td><td class="mono">${esc(o[2])}</td></tr>`).join('')}</tbody></table><div class="panel-body muted" style="font-size:12px">Tip: activate any value in the response to create an extractor.</div>`;
+  renderResponse();
+}
+function jsonTree(v,path){
+  if(v&&typeof v==='object'){const arr=Array.isArray(v);
+    return `${arr?'[':'{'}<ul>${Object.entries(v).map(([k,x])=>{const p=arr?`${path}[${k}]`:`${path}.${k}`;return `<li>${arr?'':`<span class="muted">"${esc(k)}"</span>: `}${jsonTree(x,p)}</li>`}).join('')}</ul>${arr?']':'}'}`}
+  return `<button class="jv" data-path="${esc(path)}" aria-pressed="false" aria-label="${esc(path)} equals ${esc(JSON.stringify(v))}. Create extractor">${esc(JSON.stringify(v))}</button>`;
+}
+function renderResponse(){
+  const meta=$('#resp-meta'),body=$('#resp-body');
+  if(!respShown[curReq]){meta.innerHTML='';body.innerHTML=`<div class="empty">${icon('up')}<span>Not sent yet.</span><span>Press <kbd>Ctrl ↵</kbd> or Send. Inputs are prompted when they have no value.</span></div>`;return}
+  const r=curReq==='get_profile'?RESP:{status:200,text:'OK',ms:curReq==='login'?184:77,size:'48 B',headers:[['Content-Type','application/json']],body:{token:'***'}};
+  meta.innerHTML=`<span class="pill ok">${icon('check')}${r.status} ${r.text}</span><span>${r.ms} ms</span><span>${r.size}</span>`;
+  body.innerHTML=`<div class="tabs" role="tablist" aria-label="Response parts" data-tabs="resp"><button role="tab" id="t-rbody" aria-controls="p-rbody">Body</button><button role="tab" id="t-rhead" aria-controls="p-rhead">Headers <span class="count">${r.headers.length}</span></button></div>
+  <div role="tabpanel" id="p-rbody" aria-labelledby="t-rbody"><div class="extract-bar" id="xbar"><span class="pin" aria-hidden="true">3</span><span>Select a value to create an extractor.</span></div><div class="tree">${jsonTree(r.body,'$')}</div></div>
+  <div role="tabpanel" id="p-rhead" aria-labelledby="t-rhead" tabindex="0"><table><tbody>${r.headers.map(h=>`<tr><td class="mono">${h[0]}</td><td class="mono">${h[1]}</td></tr>`).join('')}</tbody></table></div>`;
+  initTabs($('[data-tabs=resp]'));
+}
+$('#resp-body').addEventListener('click',e=>{
+  const b=e.target.closest('.jv');if(!b)return;
+  $$('.jv').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const p=b.dataset.path,name=p.replace(/^\$\./,'').replace(/[.[\]]+/g,'_').replace(/_$/,'');
+  $('#xbar').innerHTML=`<span>Extract</span><code>${esc(p)}</code><span>from body as</span><label class="sr-only" for="x-name">Output name</label><input id="x-name" class="mono" value="${esc(name)}" style="width:140px"><button class="btn" id="x-add">${icon('plus')}Add extractor</button><button class="btn btn-ghost" id="x-cancel">Cancel</button>`;
+  $('#x-name').focus();
+});
+$('#resp-body').addEventListener('click',e=>{
+  if(e.target.closest('#x-add')){const n=$('#x-name').value.trim(),p=$('.jv[aria-pressed=true]').dataset.path;
+    if(!REQ[curReq].outputs.some(o=>o[0]===n))REQ[curReq].outputs.push([n,'body',p]);
+    renderRequest();announce(`Extractor ${n} added: body ${p}.`);$('#t-outputs').click()}
+  if(e.target.closest('#x-cancel')){$('#xbar').innerHTML='<span>Select a value to create an extractor.</span>';$$('.jv').forEach(x=>x.setAttribute('aria-pressed','false'))}
+});
+$('#urlbar').addEventListener('submit',e=>{e.preventDefault();send()});
+function send(){respShown[curReq]=true;renderResponse();const ms=curReq==='get_profile'?58:curReq==='login'?184:77;announce(`${REQ[curReq].method} ${curReq}: 200 OK in ${ms} ms.`)}
+
+/* ---------- tabs (shared) ---------- */
+function initTabs(list){
+  const tabs=$$('[role=tab]',list);
+  const sel=t=>{tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;$('#'+x.getAttribute('aria-controls')).hidden=!on})};
+  tabs.forEach((t,i)=>{t.onclick=()=>sel(t);t.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(e.key==='Home'||e.key==='End'){const n=tabs[e.key==='Home'?0:tabs.length-1];sel(n);n.focus()}if(d){const n=tabs[(i+d+tabs.length)%tabs.length];sel(n);n.focus();e.preventDefault()}}});
+  sel(tabs.find(t=>t.getAttribute('aria-selected')==='true')||tabs[list.dataset.tabs==='req'?1:0]);
+}
+
+/* ---------- workflow builder ---------- */
+function chips(s,i){
+  const valid=new Set(scopeOptions(curWf,i).map(o=>o[1]));
+  const c=Object.entries(s.with).map(([k,v])=>valid.has(v)?`<span class="chip">${esc(v)} <i>→</i> ${esc(k)}</span>`:`<span class="chip bad">${icon('x')}${esc(v)} <i>→</i> ${esc(k)}<span class="sr-only"> (unknown reference)</span></span>`);
+  targetInputs(s).filter(k=>!s.with[k]).forEach(k=>c.push(`<span class="chip bad">${icon('x')}unbound <i>→</i> ${esc(k)}</span>`));
+  return c.join('');
+}
+function renderPipeline(){
+  const wf=WF[curWf];
+  const io=`<div class="io"><span class="chip"><i>inputs</i> ${Object.keys(wf.inputs).join(', ')||'none'}</span><span class="chip"><i>locals</i> ${Object.keys(wf.locals).join(', ')||'none'}</span></div>`;
+  const items=wf.steps.map((s,i)=>{
+    const probs=problems.filter(p=>p.w===curWf&&p.step===s.id);
+    const kind=s.request?`<span class="m">${REQ[s.request].method}</span><span>request</span> <code>${s.request}</code>`:`<span class="m">FLOW</span><span>nested workflow</span> <code>${s.workflow}</code>`;
+    const nested=s.workflow?`<div class="nested">${WF[s.workflow].steps.map(c=>`<span class="muted">contains</span> <code>${c.id}</code> <span class="m">${REQ[c.request].method}</span> <code>${c.request}</code>${c.set_global?`<span class="flag">${icon('up')}set_global ${Object.keys(c.set_global).join(', ')}</span>`:''}`).join('')}</div>`:'';
+    const rec=s.on_status?Object.entries(s.on_status)[0]:null;
+    return `<li class="step-wrap">
+      <article class="step${s.id===selStep?' is-selected':''}${probs.length?' has-error':''}" data-step="${s.id}" aria-labelledby="sid-${s.id}" data-od-id="step-card-${s.id}">
+        <div class="step-head"><span class="step-n" aria-hidden="true">${i+1}</span>
+          <button class="step-id" id="sid-${s.id}" aria-pressed="${s.id===selStep}" aria-label="Step ${i+1}: ${s.id}${probs.length?`, ${probs.length} problems`:''}">${s.id}</button>
+          <span class="kind">${kind}</span>
+          ${probs.length?`<span class="pill err" style="margin-left:auto">${icon('x')}${probs.length} problem${probs.length>1?'s':''}</span>`:''}
+          ${i===0&&curWf==='profile'?'<span class="pin" aria-hidden="true" style="margin-left:auto">5</span>':''}</div>
+        <div class="row"><span class="row-label">with</span>${chips(s,i)}</div>
+        ${s.extract?`<div class="row"><span class="row-label">extract</span>${Object.entries(s.extract).map(([k,v])=>`<span class="chip">${v} <i>→</i> steps.${s.id}.${k}</span>`).join('')}</div>`:''}
+        ${s.set_global?`<div class="row"><span class="row-label">set_global</span>${Object.entries(s.set_global).map(([k,v])=>`<span class="flag">${icon('up')}globals.${k} ← ${v}</span>`).join('')}</div>`:''}
+        ${rec?`<div class="row"><span class="row-label">on_status</span><span class="chip"><b>${rec[0]}</b> <i>→</i> run ${rec[1].run} <i>→</i> ${rec[1].then} ×${rec[1].max}</span></div>`:''}
+        ${nested}
+      </article>
+      <div class="loop-col">${rec?`<div class="loop" aria-hidden="true"></div><div class="loop-label"><span class="pin" aria-hidden="true" style="float:right">4</span><b>on ${rec[0]}</b>${icon('jump')} run ${rec[1].run}<br>${icon('loop')} retry ×${rec[1].max}</div>`:''}</div>
+    </li>${i<wf.steps.length-1?'<li class="connector" aria-hidden="true"></li>':''}`;
+  }).join('');
+  const outs=`<li class="connector" aria-hidden="true"></li><li class="step-wrap"><div class="step" style="cursor:default;background:var(--surface-2)"><div class="step-head"><h3>Outputs</h3><span class="muted" style="font-size:12px">printed as JSON after the run</span></div><div class="row">${Object.entries(wf.outputs).map(([k,v])=>`<span class="chip">${v} <i>→</i> ${k}</span>`).join('')}</div></div></li>`;
+  $('#pipeline').innerHTML=`${io}<h2 class="sr-only">Steps</h2><ol class="steps">${items}${outs}</ol><button class="btn add-step">${icon('plus')}Add step</button>`;
+}
+$('#pipeline').addEventListener('click',e=>{const st=e.target.closest('.step[data-step]');if(!st)return;selStep=st.dataset.step;renderPipeline();renderInspector();if(e.target.closest('.step-id'))$(`#sid-${selStep}`).focus()});
+function renderInspector(){
+  const wf=WF[curWf],i=wf.steps.findIndex(s=>s.id===selStep),s=wf.steps[i];
+  const opts=scopeOptions(curWf,i);
+  const allInputs=s.request?REQ[s.request].inputs.map(x=>x[0]):Object.keys(WF[s.workflow].inputs);
+  const rows=allInputs.map(k=>bindRow(k,s.with[k]||'',opts)).join('');
+  const rec=s.on_status?Object.entries(s.on_status)[0]:null;
+  $('#inspector').innerHTML=`<section><div style="display:flex;gap:8px;align-items:center"><h2 id="h-insp">Step <span class="mono">${s.id}</span></h2><span class="muted" style="font-size:12px;margin-left:auto">${s.request?'request':'workflow'} <code>${s.request||s.workflow}</code></span></div></section>
+  <section aria-labelledby="h-with"><div style="display:flex;gap:6px;align-items:center"><h3 id="h-with">with — input bindings</h3><span class="pin" aria-hidden="true">6</span></div>
+    <p class="muted" style="margin:0;font-size:12px">Type a scope: <code>globals.</code> <code>inputs.</code> <code>locals.</code> <code>steps.</code> — ↑↓ to move, Enter to pick.</p>${rows}</section>
+  <section aria-labelledby="h-ext"><h3 id="h-ext">extract</h3>${s.extract?Object.entries(s.extract).map(([k,v])=>`<div class="row"><span class="chip">${v} <i>→</i> ${k}</span></div>`).join(''):'<span class="muted">None</span>'}</section>
+  <section aria-labelledby="h-rec"><h3 id="h-rec">on_status — recovery</h3>${rec?`<div class="rule">
+    <label for="r-code">Status</label><select id="r-code"><option>${rec[0]}</option><option>403</option><option>429</option><option>5xx</option></select>
+    <label for="r-run">Run</label><select id="r-run" class="mono"><option>login</option><option>profile</option></select>
+    <label for="r-then">Then</label><select id="r-then"><option>retry</option><option>fail</option><option>continue</option></select>
+    <label for="r-max">Max retries</label><input id="r-max" type="number" min="0" max="5" value="${rec[1].max}" style="width:72px"></div>`:`<span class="muted">No recovery rule.</span><button class="btn">${icon('plus')}Add rule</button>`}</section>
+  <section aria-labelledby="h-sg"><h3 id="h-sg">set_global</h3>${s.set_global?Object.entries(s.set_global).map(([k,v])=>`<span class="flag">${icon('up')}globals.${k} ← ${v}</span>`).join(''):'<span class="muted">Does not write globals.</span>'}</section>`;
+  $$('#inspector .combo').forEach(initCombo);
+}
+function bindRow(k,v,opts){
+  const req=targetInputs(WF[curWf].steps.find(s=>s.id===selStep)).includes(k);
+  return `<div class="bind"><label for="b-${k}">${k}<span>${req?'required':'optional'}</span></label>
+    <div class="combo" data-key="${k}"><input id="b-${k}" class="mono" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lb-${k}" aria-describedby="e-${k}" value="${esc(v)}" placeholder="Bind a value…" autocomplete="off" spellcheck="false">
+    <ul role="listbox" id="lb-${k}" aria-label="Values for ${k}" hidden></ul></div>
+    <div id="e-${k}" class="field-err"></div></div>`;
+}
+function initCombo(box){
+  const inp=$('input',box),lb=$('ul',box),k=box.dataset.key,i=WF[curWf].steps.findIndex(s=>s.id===selStep),opts=scopeOptions(curWf,i);
+  let act=-1,list=[];
+  const err=()=>{const v=inp.value.trim(),ok=opts.some(o=>o[1]===v),req=targetInputs(WF[curWf].steps[i]).includes(k);
+    const e=$('#e-'+k);e.innerHTML=!v?(req?`${icon('x')}Missing binding — required input`:''):ok?'':`${icon('x')}Unknown reference`;inp.setAttribute('aria-invalid',!!e.textContent)};
+  const draw=()=>{const q=inp.value.trim().toLowerCase();list=opts.filter(o=>o[1].toLowerCase().includes(q));if(!list.length)list=opts;
+    let g='',h='';list.forEach((o,n)=>{if(o[0]!==g){g=o[0];h+=`<li class="grp" role="presentation">${g}</li>`}h+=`<li role="option" id="op-${k}-${n}" aria-selected="${n===act}" data-v="${o[1]}">${o[1]}</li>`});lb.innerHTML=h};
+  const open=on=>{lb.hidden=!on;inp.setAttribute('aria-expanded',on);if(on)draw();else inp.removeAttribute('aria-activedescendant')};
+  const pick=v=>{inp.value=v;open(false);commit()};
+  const commit=()=>{const s=WF[curWf].steps[i],v=inp.value.trim();if(v)s.with[k]=v;else delete s.with[k];validate();renderPipeline();renderJSON();err();
+    announce(`${k} bound to ${v||'nothing'}. ${problems.length?problems.length+' problems remain.':'No problems.'}`)};
+  inp.addEventListener('input',()=>{act=-1;open(true)});
+  inp.addEventListener('focus',()=>open(true));
+  inp.addEventListener('blur',()=>setTimeout(()=>{open(false)},120));
+  inp.addEventListener('change',commit);
+  inp.addEventListener('keydown',e=>{
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(lb.hidden)open(true);act=(act+(e.key==='ArrowDown'?1:-1)+list.length)%list.length;draw();inp.setAttribute('aria-activedescendant',`op-${k}-${act}`)}
+    else if(e.key==='Enter'&&!lb.hidden&&act>=0){e.preventDefault();pick(list[act][1])}
+    else if(e.key==='Escape'&&!lb.hidden){e.stopPropagation();open(false)}
+  });
+  lb.addEventListener('mousedown',e=>{const o=e.target.closest('[role=option]');if(o){e.preventDefault();pick(o.dataset.v)}});
+  err();
+}
+function renderJSON(hlLine){
+  $('#wf-json').innerHTML=jsonLines(curWf).map((l,n)=>`<li id="ln-${n+1}"${n+1===hlLine?' class="hl" aria-current="true"':''}>${esc(l)}</li>`).join('');
+}
+function setMode(m,hl){wfMode=m;$$('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));
+  $('#pipeline').hidden=m!=='visual';$('#wf-json').hidden=m!=='json';renderJSON(hl)}
+$$('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+function renderWorkflow(){$('#h1-workflow').textContent=curWf;$('#wf-path').textContent=`workflows/${curWf}.json`;$('#gate').hidden=true;renderPipeline();renderInspector();renderJSON()}
+function runWorkflow(){
+  const n=problems.filter(p=>p.w===curWf).length;
+  if(n){const g=$('#gate');g.hidden=false;g.innerHTML=`${icon('x')}<span><b>Run blocked.</b> ${curWf} has ${n} validation problem${n>1?'s':''}. Fix them before running.</span><button class="btn" data-go="problems" style="margin-left:auto">View problems</button>`;return}
+  go('run');playRun();
+}
+$('#run-wf').onclick=runWorkflow;
+
+/* ---------- run view ---------- */
+const RUN=[
+  {id:'session',title:'session',sub:'nested workflow login › authenticate',method:'POST',url:'https://api.example.com/auth/login',status:200,text:'OK',ms:184,note:'set_global token → rev 1',
+    reqH:[['Content-Type','application/json']],reqB:'{\n  "username": "demo",\n  "password": "***"\n}',resH:[['Content-Type','application/json'],['Set-Cookie','***']],resB:'{ "token": "***" }'},
+  {id:'me',title:'me',sub:'attempt 1',method:'GET',url:'https://api.example.com/me',status:401,text:'Unauthorized',ms:41,note:'on_status 401 → run login',
+    reqH:[['Authorization','***'],['Accept','application/json']],reqB:null,resH:[['WWW-Authenticate','Bearer error="invalid_token"']],resB:'{ "error": "token_expired" }'},
+  {id:'login',title:'recovery: login',sub:'login › authenticate',recovery:true,method:'POST',url:'https://api.example.com/auth/login',status:200,text:'OK',ms:162,note:'set_global token → rev 2',
+    reqH:[['Content-Type','application/json']],reqB:'{\n  "username": "demo",\n  "password": "***"\n}',resH:[['Content-Type','application/json']],resB:'{ "token": "***" }'},
+  {id:'me',title:'me',sub:'retry 1 of 1',recovery:true,method:'GET',url:'https://api.example.com/me',status:200,text:'OK',ms:58,note:'extract name, email',
+    reqH:[['Authorization','***'],['Accept','application/json']],reqB:null,resH:[['Content-Type','application/json']],resB:'{\n  "id": 1042,\n  "name": "Demo User",\n  "email": "demo@example.com"\n}'},
+  {id:'rotate',title:'rotate',sub:'request refresh',method:'POST',url:'https://api.example.com/auth/refresh',status:200,text:'OK',ms:77,note:'set_global token → rev 3',
+    reqH:[['Authorization','***']],reqB:'{}',resH:[['Content-Type','application/json']],resB:'{ "token": "***" }'}
+];
+const tokRev=[1,1,2,2,3];
+let runSel=1,runDone=5;
+function renderTimeline(){
+  $('#timeline').innerHTML=RUN.map((r,i)=>{const done=i<runDone,ok=r.status<400;
+    return `<li class="tl${r.recovery?' recovery':''}${done?'':' pending'}"><span class="dot" aria-hidden="true">${done?icon(ok?'check':'x'):''}</span>
+    <button aria-current="${i===runSel}" data-i="${i}" data-od-id="timeline-${i}"><span class="tl-line"><b class="mono">${r.title}</b><span class="m">${r.method}</span>${done?`<span class="pill ${ok?'ok':'err'}">${icon(ok?'check':'x')}${r.status} ${r.text}</span>`:'<span class="pill">Pending</span>'}</span>
+    <small>${r.sub}${done?` · ${r.ms} ms`:''}</small>${done?`<small>${icon(r.note.startsWith('on_status')?'loop':r.note.startsWith('set')?'up':'jump')} ${r.note}</small>`:''}</button></li>`}).join('');
+}
+$('#timeline').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;runSel=+b.dataset.i;$('#scrub').value=runSel+1;renderTimeline();renderDetail();renderScope();$(`#timeline [data-i="${runSel}"]`).focus()});
+const kv=rows=>`<dl class="kv">${rows.map(r=>`<dt>${esc(r[0])}</dt><dd>${r[1]==='***'?'<span title="Masked">***</span> <span class="muted">(masked)</span>':esc(r[1])}</dd>`).join('')}</dl>`;
+function renderDetail(){
+  const r=RUN[runSel],ok=r.status<400;
+  if(runSel>=runDone){$('#detail').innerHTML='<div class="empty">Waiting for this step…</div>';return}
+  $('#detail').innerHTML=`<div class="tl-line"><h3 class="mono">${r.title}</h3><span class="pill ${ok?'ok':'err'}">${icon(ok?'check':'x')}${r.status} ${r.text}</span><span class="muted">${r.ms} ms</span></div>
+  <div class="tl-line"><span class="m">${r.method}</span><code>${r.url}</code></div>
+  <div class="two"><div style="display:grid;gap:8px"><h3>Request headers</h3>${kv(r.reqH)}<h3>Request body</h3>${r.reqB?`<pre class="body">${esc(r.reqB)}</pre>`:'<span class="muted">No body</span>'}</div>
+  <div style="display:grid;gap:8px"><h3>Response headers</h3>${kv(r.resH)}<h3>Response body</h3><pre class="body">${esc(r.resB)}</pre></div></div>
+  ${r.status===401?`<div class="gate">${icon('loop')}<span><b>Recovery triggered.</b> on_status 401 matched on step <code>me</code> → ran workflow <code>login</code>, then retried <code>me</code> (1 of max 1).</span></div>`:''}`;
+}
+function renderScope(){
+  const i=runSel,v=+$('#scrub').value-1,changed=v>0&&tokRev[v]!==tokRev[v-1];
+  $('#scrub').setAttribute('aria-valuetext',`After step ${v+1} of 5: ${RUN[v].title}, ${RUN[v].sub}`);
+  $('#scrub-label').textContent=`After ${v+1}/5 — ${RUN[v].title} (${RUN[v].sub})`;
+  const steps=[];if(v>=0)steps.push(['steps.session.token','***']);if(v>=3)steps.push(['steps.me.name','"Demo User"'],['steps.me.email','"demo@example.com"']);if(v>=4)steps.push(['steps.rotate.token','***']);
+  $('#scope').innerHTML=`<h3>globals</h3><dl class="kv" style="margin:6px 0 12px"><dt>base_url</dt><dd>"https://api.example.com"</dd><dt>username</dt><dd>"demo"</dd><dt>password</dt><dd>*** <span class="muted">(secret)</span></dd><dt>token</dt><dd>*** rev ${tokRev[v]}${changed?'<span class="diff">changed</span>':''}</dd></dl>
+  <h3>locals</h3><p class="muted" style="margin:4px 0 12px">none</p><h3>steps</h3><dl class="kv" style="margin-top:6px">${steps.map(s=>`<dt>${s[0]}</dt><dd>${s[1]}</dd>`).join('')}</dl>`;
+}
+$('#scrub').addEventListener('input',()=>{runSel=+$('#scrub').value-1;renderTimeline();renderDetail();renderScope()});
+$('#outputs').textContent=JSON.stringify({name:'Demo User',email:'demo@example.com',token:'***'},null,2);
+$('#copy-out').onclick=()=>{navigator.clipboard?.writeText($('#outputs').textContent);announce('Outputs copied as JSON.')};
+let playing=null;
+function playRun(){
+  clearTimeout(playing);runDone=0;runSel=0;renderTimeline();renderDetail();$('#run-pill').className='pill';$('#run-pill').innerHTML='Running…';
+  announce('Run started: profile, 5 requests planned.');
+  const step=()=>{runDone++;runSel=runDone-1;$('#scrub').value=runDone;renderTimeline();renderDetail();renderScope();const r=RUN[runSel];
+    announce(`Step ${runDone} of 5, ${r.title}: ${r.status} ${r.text}.${r.status===401?' Recovering: running login, then retry.':''}`);
+    if(runDone<RUN.length)playing=setTimeout(step,reduced()?0:700);
+    else{$('#run-pill').className='pill ok';$('#run-pill').innerHTML=`${icon('check')}Passed · recovered 1×`;setTimeout(()=>announce('Run passed in 522 ms. Recovered once. Outputs: name, email, token.'),reduced()?0:400)}};
+  playing=setTimeout(step,reduced()?0:500);
+}
+$('#rerun').onclick=playRun;
+
+/* ---------- globals ---------- */
+function renderGlobals(){
+  $('#globals-body').innerHTML=Object.entries(GLOBALS).map(([k,g])=>{
+    const val=g.secret?`<div class="secret-cell"><span class="mono" id="gv-${k}">${g.base?'••••••••':'<span class="inherit">set at runtime</span>'}</span>${g.base?`<button class="btn btn-ghost btn-icon" aria-pressed="false" aria-label="Reveal ${k}" data-reveal="${k}">${icon('eye')}</button>`:''}</div>`:`<label class="sr-only" for="gb-${k}">${k} base value</label><input id="gb-${k}" class="mono" value="${esc(g.base)}">`;
+    const ov=e=>g[e]?`<span class="mono">${esc(g[e])}</span>`:'<span class="inherit">inherits base</span>';
+    return `<tr><th scope="row" class="mono" style="text-transform:none;font-size:13px;color:var(--fg);letter-spacing:0">${k}</th><td>${val}</td><td>${ov('staging')}</td><td>${ov('production')}</td>
+    <td><label style="display:flex;gap:6px;align-items:center;font-weight:450"><input type="checkbox" style="min-height:20px;width:20px" ${g.secret?'checked':''}> Secret</label></td><td class="mono" style="font-size:12px">${g.by?`${icon('up')} ${g.by}`:'<span class="inherit">only this file</span>'}</td></tr>`}).join('');
+}
+$('#globals-body').addEventListener('click',e=>{const b=e.target.closest('[data-reveal]');if(!b)return;const k=b.dataset.reveal,on=b.getAttribute('aria-pressed')!=='true';
+  b.setAttribute('aria-pressed',on);b.innerHTML=icon(on?'eyeoff':'eye');$('#gv-'+k).textContent=on?GLOBALS[k].base:'••••••••'});
+
+/* ---------- problems ---------- */
+const CHECKS=[['unknown','Unknown references'],['missing','Missing bindings'],['dup','Duplicate step ids'],['cycle','Cycles'],['json','Malformed JSON']];
+function renderProblems(){
+  const files=new Set(problems.map(p=>p.file)).size;
+  $('#prob-summary').textContent=problems.length?`${problems.length} error${problems.length>1?'s':''} in ${files} file${files>1?'s':''}`:'No problems found.';
+  $('#checks').innerHTML=CHECKS.map(([k,l])=>{const n=problems.filter(p=>p.kind===k).length;return `<span class="pill ${n?'err':'ok'}">${icon(n?'x':'check')}${l}: ${n}</span>`}).join('')+'<span class="pin" aria-hidden="true">1</span>';
+  $('#prob-body').innerHTML=problems.length?problems.map((p,n)=>`<tr><td><span class="pill err">${icon('x')}Error</span></td><td>${esc(p.msg)}<br><small class="muted">step <code>${p.step}</code>${p.field?` › <code>${p.field}</code>`:''}</small></td><td class="mono" style="font-size:12px">${p.file}:${p.line}:${p.col}</td><td><button class="btn" data-jump="${n}" aria-label="Jump to ${p.file} line ${p.line}">${icon('jump')}Jump to</button>${n===0?' <span class="pin" aria-hidden="true">2</span>':''}</td></tr>`).join('')
+    :`<tr><td colspan="4"><div class="empty">${icon('check')}<span>All checks passed. Workflows can run.</span></div></td></tr>`;
+}
+$('#prob-body').addEventListener('click',e=>{const b=e.target.closest('[data-jump]');if(!b)return;const p=problems[+b.dataset.jump];
+  curWf=p.w;selStep=p.step;renderWorkflow();go('workflow',{focus:false});setMode('json',p.line);const li=$('#ln-'+p.line);li.tabIndex=-1;li.focus();announce(`Line ${p.line}: ${p.msg}`)});
+function runValidate(goTo){const b=$('#validate-btn');b.innerHTML=`${icon('loop')}<span>Validating…</span>`;
+  setTimeout(()=>{validate();renderPipeline();announce(problems.length?`Validation found ${problems.length} problems.`:'Validation passed. No problems.');if(goTo&&problems.length)go('problems')},reduced()?0:350)}
+$('#validate-btn').onclick=()=>runValidate(true);$('#revalidate').onclick=()=>runValidate(false);
+
+/* ---------- prefs, palette, shortcuts ---------- */
+const root=document.documentElement,prefs=JSON.parse(localStorage.getItem('ap-prefs')||'{}');
+function applyPrefs(){root.dataset.theme=prefs.theme||'light';root.dataset.density=prefs.density||'comfortable';root.dataset.notes=prefs.notes||'on';
+  $('#theme-btn').setAttribute('aria-pressed',root.dataset.theme==='dark');$('#density-btn').setAttribute('aria-pressed',root.dataset.density==='compact');$('#notes-btn').setAttribute('aria-pressed',root.dataset.notes==='on');
+  localStorage.setItem('ap-prefs',JSON.stringify(prefs))}
+const toggle=(k,a,b)=>{prefs[k]=(prefs[k]||a)===a?b:a;applyPrefs();announce(`${k} set to ${prefs[k]}.`)};
+$('#theme-btn').onclick=()=>toggle('theme','light','dark');$('#density-btn').onclick=()=>toggle('density','comfortable','compact');$('#notes-btn').onclick=()=>toggle('notes','on','off');
+$('#menu-btn').onclick=()=>{const o=$('#side').classList.toggle('open');$('#menu-btn').setAttribute('aria-expanded',o);if(o)$('#proj-btn').focus()};
+$('#proj-btn').onclick=()=>{const m=$('#proj-menu'),o=m.hidden;m.hidden=!o;$('#proj-btn').setAttribute('aria-expanded',o);if(o)$('button',m).focus()};
+$('#open-folder').onclick=()=>announce('A system folder picker opens here.');
+const CMDS=[
+  ['Open workflow profile','workflows/profile.json',()=>go('workflow',{wf:'profile'})],['Open workflow login','workflows/login.json',()=>go('workflow',{wf:'login'})],
+  ['Open request get_profile','requests/get_profile.json',()=>go('request',{req:'get_profile'})],['Open request login','requests/login.json',()=>go('request',{req:'login'})],
+  ['Open request refresh','requests/refresh.json',()=>go('request',{req:'refresh'})],['Run workflow profile','Ctrl ↵',()=>{go('workflow',{wf:'profile',focus:false});runWorkflow()}],
+  ['Validate project','',()=>runValidate(true)],['Show problems','',()=>go('problems')],['Edit globals & environments','globals.json',()=>go('globals')],
+  ['Open last run #42','',()=>go('run')],['Toggle dark theme','',()=>toggle('theme','light','dark')],['Toggle compact density','',()=>toggle('density','comfortable','compact')],
+  ['Toggle design notes','',()=>toggle('notes','on','off')],['Open welcome screen','',()=>go('welcome')]];
+const pal=$('#palette'),pin=$('#pal-input'),pl=$('#pal-list');let pAct=0,pList=CMDS;
+function drawPal(){const q=pin.value.toLowerCase();pList=CMDS.filter(c=>(c[0]+c[1]).toLowerCase().includes(q));pAct=Math.min(pAct,Math.max(0,pList.length-1));
+  pl.innerHTML=pList.length?pList.map((c,i)=>`<li role="option" id="pc-${i}" aria-selected="${i===pAct}" data-i="${i}">${esc(c[0])}<small>${esc(c[1])}</small></li>`).join(''):'<li role="presentation" class="muted">No matches</li>';
+  pList.length?pin.setAttribute('aria-activedescendant','pc-'+pAct):pin.removeAttribute('aria-activedescendant')}
+function openPal(){pin.value='';pAct=0;drawPal();pal.showModal();pin.focus()}
+function runPal(i){const c=pList[i];if(!c)return;pal.close();c[2]()}
+$('#palette-btn').onclick=openPal;
+pin.addEventListener('input',()=>{pAct=0;drawPal()});
+pin.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();pAct=(pAct+(e.key==='ArrowDown'?1:-1)+pList.length)%pList.length;drawPal()}else if(e.key==='Enter'){e.preventDefault();runPal(pAct)}});
+pl.addEventListener('click',e=>{const li=e.target.closest('[data-i]');li&&runPal(+li.dataset.i)});
+document.addEventListener('keydown',e=>{
+  const mod=e.ctrlKey||e.metaKey;
+  if(mod&&e.key.toLowerCase()==='k'){e.preventDefault();pal.open?pal.close():openPal()}
+  else if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();const f=$('#crumbs').textContent.split(' / ').slice(1).join('/')||'project';announce(`Saved ${f}.${curView()==='workflow'&&problems.length?` ${problems.length} problems remain.`:''}`)}
+  else if(mod&&e.key==='Enter'){e.preventDefault();const v=curView();if(v==='request')send();else if(v==='workflow')runWorkflow();else if(v==='run')playRun()}
+  else if(mod&&e.key.toLowerCase()==='o'){e.preventDefault();go('welcome')}
+  else if(e.key==='Escape'){if(!$('#proj-menu').hidden){$('#proj-menu').hidden=true;$('#proj-btn').setAttribute('aria-expanded','false');$('#proj-btn').focus()}if($('#side').classList.contains('open')){$('#side').classList.remove('open');$('#menu-btn').focus()}}
+});
+document.addEventListener('click',e=>{if(!e.target.closest('#proj-menu,#proj-btn')&&!$('#proj-menu').hidden){$('#proj-menu').hidden=true;$('#proj-btn').setAttribute('aria-expanded','false')}});
+$$('[data-save]').forEach(b=>b.onclick=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true})));
+
+/* ---------- boot ---------- */
+applyPrefs();validate();initTabs($('[data-tabs=req]'));renderRequest();renderWorkflow();renderTimeline();renderDetail();renderScope();renderGlobals();
+go(localStorage.getItem('ap-view')||'workflow',{focus:false});
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+[package]
+name = "auto-post-desktop"
+version = "0.1.0"
+description = "auto-post desktop app"
+license = "MIT"
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "auto_post_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1" }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.13.1" }
+tauri-plugin-log = "2"
+auto-post-core = { path = "../../../crates/auto-post-core" }
+thiserror = "2"
+tauri-plugin-dialog = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Not a member of the root engine workspace: keeps `cargo test --workspace`
+# free of WebKit/Tauri builds. See odd/tasks/desktop-ui.md (L2).
+[workspace]

@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 
 use super::*;
-use crate::http::{HttpError, HttpRequest, HttpResponse};
+use crate::http::{HttpError, HttpRequest, HttpResponse, RequestBody};
 
 type Handler = Box<dyn FnMut(&HttpRequest) -> HttpResponse + Send>;
 
@@ -40,6 +40,14 @@ impl HttpClient for FakeHttp {
 
 pub(super) fn reply(status: u16, body: Value) -> HttpResponse {
     HttpResponse::new(status, [], body.to_string())
+}
+
+/// JSON body of a recorded request (workflow requests always send JSON).
+pub(super) fn json_of(request: &HttpRequest) -> Value {
+    match request.body.clone().unwrap() {
+        RequestBody::Json(value) => value,
+        RequestBody::Text(text) => Value::String(text),
+    }
 }
 
 pub(super) fn project(requests: Value, workflows: Value) -> Project {
@@ -102,7 +110,10 @@ async fn chains_steps_through_step_outputs_and_keeps_types() {
 
     assert_eq!(outputs, object(json!({"user_id": 42, "name": "ada"})));
     let requests = http.requests();
-    assert_eq!(requests[0].body, Some(json!({"name": "ada"})));
+    assert_eq!(
+        requests[0].body,
+        Some(RequestBody::Json(json!({"name": "ada"})))
+    );
     assert_eq!(requests[1].url, "http://api/users/42");
 }
 
@@ -125,7 +136,7 @@ async fn locals_globals_and_step_extract_are_available_to_bindings() {
             "outputs": {"first": "{{steps.a.echoed}}", "second": "{{steps.b.echoed}}"}
         }}),
     );
-    let http = FakeHttp::new(|request| reply(200, request.body.clone().unwrap()));
+    let http = FakeHttp::new(|request| reply(200, json_of(request)));
     let mut globals = object(json!({"env": "dev"}));
     let outputs = Runner::new(&project, &http)
         .run("main", Map::new(), &mut globals)
@@ -174,7 +185,10 @@ async fn nested_workflow_gets_explicit_inputs_and_returns_declared_outputs_only(
         .await
         .unwrap();
     assert_eq!(outputs, object(json!({"name": "ada"})));
-    assert_eq!(http.requests()[0].body, Some(json!({"name": "grace"})));
+    assert_eq!(
+        http.requests()[0].body,
+        Some(RequestBody::Json(json!({"name": "grace"})))
+    );
 }
 
 #[tokio::test]
@@ -213,7 +227,7 @@ async fn nested_runs_have_isolated_locals_and_steps_but_share_globals() {
     assert_eq!(globals.get("seen"), Some(&json!(42)));
     assert_eq!(
         http.requests()[0].body,
-        Some(json!({"name": "child-local"}))
+        Some(RequestBody::Json(json!({"name": "child-local"})))
     );
 }
 
@@ -233,7 +247,7 @@ async fn same_request_in_two_workflows_with_different_bindings_stays_independent
                      "outputs": {"out": "{{steps.e.v}}"}}
         }),
     );
-    let http = FakeHttp::new(|request| reply(200, request.body.clone().unwrap()));
+    let http = FakeHttp::new(|request| reply(200, json_of(request)));
     let runner = Runner::new(&project, &http);
     let out_a = runner
         .run("wf_a", Map::new(), &mut Map::new())
@@ -253,9 +267,12 @@ async fn same_request_in_two_workflows_with_different_bindings_stays_independent
     assert_eq!(out_a_again, out_a);
     let requests = http.requests();
     assert_eq!(requests[0].url, "http://api/echo/plain");
-    assert_eq!(requests[0].body, Some(json!({"v": "alpha"})));
+    assert_eq!(
+        requests[0].body,
+        Some(RequestBody::Json(json!({"v": "alpha"})))
+    );
     assert_eq!(requests[1].url, "http://api/echo/special");
-    assert_eq!(requests[1].body, Some(json!({"v": 2})));
+    assert_eq!(requests[1].body, Some(RequestBody::Json(json!({"v": 2}))));
 }
 
 #[tokio::test]

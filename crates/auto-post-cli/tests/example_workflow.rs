@@ -7,7 +7,9 @@ use async_trait::async_trait;
 use auto_post_cli::args::{parse_key_value, RunArgs};
 use auto_post_cli::commands;
 use auto_post_cli::logging::LoggingClient;
-use auto_post_core::http::{HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse};
+use auto_post_core::http::{
+    HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, RequestBody,
+};
 use serde_json::{json, Value};
 
 fn example_dir() -> PathBuf {
@@ -46,7 +48,9 @@ impl HttpClient for FakeApi {
             assert_eq!(request.method, HttpMethod::Post);
             assert_eq!(
                 request.body,
-                Some(json!({"username": "demo", "password": "change-me"}))
+                Some(RequestBody::Json(
+                    json!({"username": "demo", "password": "change-me"})
+                ))
             );
             return reply(200, json!({"token": "fresh"}));
         }

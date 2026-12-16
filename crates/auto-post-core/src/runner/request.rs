@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use super::error::RunError;
-use crate::http::HttpRequest;
+use crate::http::{HttpRequest, RequestBody};
 use crate::manifest::{InputDef, RequestDef};
-use crate::template::{resolve_str, resolve_value, Scopes};
+use crate::template::{resolve_str, resolve_value, stringify, Scopes};
 
 /// Applies defaults and enforces the declared contract of `owner`
 /// (a request or workflow name, used in error messages).
@@ -52,23 +52,16 @@ pub(super) fn build_request(
     let headers = def
         .headers
         .iter()
-        .map(|(name, value)| Ok((name.clone(), stringify(resolve_str(value, &scopes)?))))
+        .map(|(name, value)| Ok((name.clone(), stringify(&resolve_str(value, &scopes)?))))
         .collect::<Result<_, RunError>>()?;
     Ok(HttpRequest {
         method: def.method,
-        url: stringify(resolve_str(&def.url, &scopes)?),
+        url: stringify(&resolve_str(&def.url, &scopes)?),
         headers,
         body: def
             .body
             .as_ref()
-            .map(|body| resolve_value(body, &scopes))
+            .map(|body| resolve_value(body, &scopes).map(RequestBody::Json))
             .transpose()?,
     })
-}
-
-fn stringify(value: Value) -> String {
-    match value {
-        Value::String(text) => text,
-        other => other.to_string(),
-    }
 }

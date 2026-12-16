@@ -9,6 +9,17 @@ use thiserror::Error;
 
 use crate::path::{self, PathError, Segment};
 
+/// Stringification used when a placeholder is embedded in longer text or a
+/// value is coerced to text: strings verbatim, everything else compact JSON
+/// (`null` becomes `"null"`; the Postman collection runtime maps `null` to
+/// `""` before calling this helper).
+pub fn stringify(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
 /// Failure while resolving a template. Always names the offending path.
 #[derive(Debug, Error, PartialEq)]
 pub enum TemplateError {

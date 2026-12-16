@@ -21,6 +21,37 @@ pub enum HttpMethod {
     Patch,
     Delete,
     Head,
+    Options,
+}
+
+impl HttpMethod {
+    /// Parses a method name (case-insensitive) through the serde names, the
+    /// single source of truth for supported methods.
+    pub fn parse(value: &str) -> Option<Self> {
+        let upper = value.to_ascii_uppercase();
+        serde_json::from_value::<Self>(Value::String(upper)).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_every_supported_method_including_options() {
+        for method in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] {
+            assert!(HttpMethod::parse(method).is_some(), "{method}");
+        }
+        assert_eq!(HttpMethod::parse("get"), Some(HttpMethod::Get));
+        assert_eq!(HttpMethod::parse("OPTIONS"), Some(HttpMethod::Options));
+        assert_eq!(HttpMethod::parse("TRACE"), None);
+    }
+
+    #[test]
+    fn deserializes_options_method_from_manifest_json() {
+        let method: HttpMethod = serde_json::from_value(serde_json::json!("OPTIONS")).unwrap();
+        assert_eq!(method, HttpMethod::Options);
+    }
 }
 
 /// A declared input of a request or workflow.

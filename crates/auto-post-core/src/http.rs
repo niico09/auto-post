@@ -10,13 +10,22 @@ use thiserror::Error;
 
 pub use crate::manifest::HttpMethod;
 
-/// A fully resolved request, ready to send. `body` is sent as JSON.
+/// Body of an outgoing request.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RequestBody {
+    /// Serialized as JSON (the transport may set `Content-Type: application/json`).
+    Json(Value),
+    /// Sent verbatim; headers control the content type.
+    Text(String),
+}
+
+/// A fully resolved request, ready to send.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HttpRequest {
     pub method: HttpMethod,
     pub url: String,
     pub headers: BTreeMap<String, String>,
-    pub body: Option<Value>,
+    pub body: Option<RequestBody>,
 }
 
 /// A received response. Header names are stored lower-cased.
@@ -54,6 +63,11 @@ impl HttpResponse {
             .map(String::as_str)
     }
 
+    /// All response headers, names lower-cased.
+    pub fn headers(&self) -> &BTreeMap<String, String> {
+        &self.headers
+    }
+
     pub fn body_text(&self) -> &str {
         &self.body
     }
@@ -69,6 +83,30 @@ impl HttpResponse {
 pub enum HttpError {
     #[error("request to `{url}` failed: {message}")]
     Transport { url: String, message: String },
+}
+
+/// Header names whose values may carry credentials.
+pub const SENSITIVE_HEADERS: [&str; 4] = [
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "set-cookie",
+];
+
+/// True when `name` is a header whose value must never be logged or reported.
+pub fn is_sensitive_header(name: &str) -> bool {
+    SENSITIVE_HEADERS
+        .iter()
+        .any(|sensitive| name.eq_ignore_ascii_case(sensitive))
+}
+
+/// Masks credential header values as `***`; returns other values verbatim.
+pub fn mask_header_value<'a>(name: &str, value: &'a str) -> &'a str {
+    if is_sensitive_header(name) {
+        "***"
+    } else {
+        value
+    }
 }
 
 /// Sends requests. Implementations must not interpret status codes: any
@@ -124,6 +162,7 @@ fn to_reqwest(method: HttpMethod) -> reqwest::Method {
         HttpMethod::Patch => reqwest::Method::PATCH,
         HttpMethod::Delete => reqwest::Method::DELETE,
         HttpMethod::Head => reqwest::Method::HEAD,
+        HttpMethod::Options => reqwest::Method::OPTIONS,
     }
 }
 
@@ -141,7 +180,10 @@ impl HttpClient for ReqwestClient {
             builder = builder.header(name, value);
         }
         if let Some(body) = &request.body {
-            builder = builder.json(body);
+            builder = match body {
+                RequestBody::Json(value) => builder.json(value),
+                RequestBody::Text(text) => builder.body(text.clone()),
+            };
         }
         let response = builder.send().await.map_err(transport)?;
         let status = response.status().as_u16();
@@ -196,5 +238,104 @@ mod tests {
     fn json_body_parses_or_errors() {
         assert!(HttpResponse::new(200, [], r#"{"a":1}"#).json_body().is_ok());
         assert!(HttpResponse::new(200, [], "not json").json_body().is_err());
+    }
+
+    #[test]
+    fn headers_are_exposed_lower_cased() {
+        let response = HttpResponse::new(200, [("X-Token".to_owned(), "abc".to_owned())], "");
+        assert_eq!(
+            response.headers().get("x-token").map(String::as_str),
+            Some("abc")
+        );
+    }
+
+    #[test]
+    fn sensitive_headers_are_detected_case_insensitively_and_masked() {
+        assert!(is_sensitive_header("Authorization"));
+        assert!(is_sensitive_header("SET-COOKIE"));
+        assert!(!is_sensitive_header("X-Trace"));
+        assert_eq!(mask_header_value("Cookie", "sid=1"), "***");
+        assert_eq!(mask_header_value("X-Trace", "abc"), "abc");
+    }
+
+    #[test]
+    fn options_method_maps_to_reqwest_options() {
+        assert_eq!(to_reqwest(HttpMethod::Options), reqwest::Method::OPTIONS);
+    }
+
+    /// Minimal one-shot HTTP server: answers one request and returns the
+    /// received head and body for assertions.
+    fn serve_once() -> (String, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = vec![0u8; 8192];
+            let mut read = 0usize;
+            loop {
+                let n = stream.read(&mut buffer[read..]).unwrap();
+                if n == 0 {
+                    break;
+                }
+                read += n;
+                let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                if let Some(head_end) = text.find("\r\n\r\n") {
+                    let head = &text[..head_end];
+                    let length = head
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse::<usize>().ok())
+                                .flatten()
+                        })
+                        .unwrap_or(0);
+                    if read >= head_end + 4 + length {
+                        break;
+                    }
+                }
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            String::from_utf8_lossy(&buffer[..read]).into_owned()
+        });
+        (url, handle)
+    }
+
+    #[tokio::test]
+    async fn text_and_json_bodies_are_sent_as_declared() {
+        let (url, server) = serve_once();
+        ReqwestClient::default()
+            .send(HttpRequest {
+                method: HttpMethod::Post,
+                url: url.clone(),
+                headers: BTreeMap::from([("Content-Type".to_owned(), "text/plain".to_owned())]),
+                body: Some(RequestBody::Text("hello raw".to_owned())),
+            })
+            .await
+            .unwrap();
+        let received = server.join().unwrap();
+        assert!(received
+            .to_ascii_lowercase()
+            .contains("content-type: text/plain"));
+        assert!(received.ends_with("hello raw"));
+
+        let (url, server) = serve_once();
+        ReqwestClient::default()
+            .send(HttpRequest {
+                method: HttpMethod::Post,
+                url,
+                headers: BTreeMap::new(),
+                body: Some(RequestBody::Json(serde_json::json!({"a": 1}))),
+            })
+            .await
+            .unwrap();
+        let received = server.join().unwrap();
+        assert!(received
+            .to_ascii_lowercase()
+            .contains("content-type: application/json"));
+        assert!(received.ends_with("{\"a\":1}"));
     }
 }

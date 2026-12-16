@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/auto-post-core", "crates/auto-post-cli"]
+members = ["crates/auto-post-core", "crates/auto-post-cli", "crates/auto-post-collection"]
+exclude = ["apps/desktop/src-tauri"]
 exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
@@ -16,3 +17,5 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 async-trait = "0.1"
 clap = { version = "4", features = ["derive"] }
+base64 = "0.22"
+boa_engine = { version = "0.22", default-features = false }

@@ -240,3 +240,353 @@ fn install_pm(context: &mut Context, host: *mut HostState) -> JsResult<()> {
     Ok(())
 }
 
+fn variables_object(context: &mut Context, host: *mut HostState, scope: Option<Scope>) -> JsObject {
+    let mut object = ObjectInitializer::new(context);
+    native_fn(&mut object, "get", 1, move |_, args, context| {
+        let name = string_arg(args, 0, context)?;
+        // Clone before entering boa again so no host borrow crosses JS execution.
+        let value = HostState::with(host, |_, variables, _| {
+            match scope {
+                Some(scope) => variables.scope(scope).get(&name),
+                None => variables.get(&name),
+            }
+            .cloned()
+        });
+        match value {
+            Some(value) => JsValue::from_json(&value, context),
+            None => Ok(JsValue::undefined()),
+        }
+    });
+    native_fn(&mut object, "set", 2, move |_, args, context| {
+        let name = string_arg(args, 0, context)?;
+        let value = args
+            .get_or_undefined(1)
+            .to_json(context)?
+            .unwrap_or(Value::Null);
+        let scope = scope.unwrap_or(Scope::Local);
+        HostState::with_mut(host, |_, variables, _| {
+            variables.scope_mut(scope).insert(name, value);
+        });
+        Ok(JsValue::undefined())
+    });
+    native_fn(&mut object, "unset", 1, move |_, args, context| {
+        let name = string_arg(args, 0, context)?;
+        let scope = scope.unwrap_or(Scope::Local);
+        HostState::with_mut(host, |_, variables, _| {
+            variables.scope_mut(scope).remove(&name);
+        });
+        Ok(JsValue::undefined())
+    });
+    native_fn(&mut object, "has", 1, move |_, args, context| {
+        let name = string_arg(args, 0, context)?;
+        let present = HostState::with(host, |_, variables, _| match scope {
+            Some(scope) => variables.scope(scope).contains_key(&name),
+            None => variables.has(&name),
+        });
+        Ok(JsValue::from(present))
+    });
+    if scope.is_none() {
+        native_fn(&mut object, "replaceIn", 1, move |_, args, context| {
+            let template = string_arg(args, 0, context)?;
+            let resolved = HostState::with(host, |_, variables, _| {
+                resolve_string(template.as_str(), variables)
+            })
+            .map_err(|error| script_js_error(error.to_string()))?;
+            Ok(JsValue::from(js_string!(resolved)))
+        });
+    }
+    object.build()
+}
+
+fn request_object(context: &mut Context, host: *mut HostState) -> JsObject {
+    let (method, url) = HostState::with(host, |_, _, request| {
+        (request.method.clone(), request.url.clone())
+    });
+    let mut headers = ObjectInitializer::new(context);
+    native_fn(&mut headers, "get", 1, move |_, args, context| {
+        let name = string_arg(args, 0, context)?;
+        let value = HostState::with(host, |_, _, request| request.header(&name));
+        Ok(nullable_string(value))
+    });
+    native_fn(&mut headers, "upsert", 1, move |_, args, context| {
+        let (key, value) = header_arg(args, context)?;
+        HostState::with_mut(host, |_, _, request| request.upsert_header(key, value));
+        Ok(JsValue::undefined())
+    });
+    native_fn(&mut headers, "add", 1, move |_, args, context| {
+        let (key, value) = header_arg(args, context)?;
+        HostState::with_mut(host, |_, _, request| request.add_header(key, value));
+        Ok(JsValue::undefined())
+    });
+    native_fn(&mut headers, "remove", 1, move |_, args, context| {
+        let name = string_arg(args, 0, context)?;
+        HostState::with_mut(host, |_, _, request| request.remove_header(&name));
+        Ok(JsValue::undefined())
+    });
+    let headers = headers.build();
+
+    let mut request = ObjectInitializer::new(context);
+    request.property(
+        js_string!("method"),
+        js_string!(method),
+        Attribute::READONLY,
+    );
+    request.property(js_string!("url"), js_string!(url), Attribute::READONLY);
+    request.property(js_string!("headers"), headers, Attribute::all());
+    request.build()
+}
+
+fn response_object(context: &mut Context, host: *mut HostState) -> JsValue {
+    let Some(response) = HostState::with(host, |host, _, _| host.response().cloned()) else {
+        return JsValue::undefined();
+    };
+
+    let mut headers = ObjectInitializer::new(context);
+    native_fn(&mut headers, "get", 1, move |_, args, context| {
+        let name = string_arg(args, 0, context)?;
+        let value = HostState::with(host, |host, _, _| {
+            host.response()
+                .and_then(|response| {
+                    response
+                        .headers
+                        .iter()
+                        .find(|(key, _)| key.eq_ignore_ascii_case(&name))
+                })
+                .map(|(_, value)| value.clone())
+        });
+        Ok(nullable_string(value))
+    });
+    let headers = headers.build();
+
+    let code = response.code;
+    let status = response.status.clone();
+    let response_time = response.response_time_ms;
+    let mut object = ObjectInitializer::new(context);
+    object.property(js_string!("code"), i32::from(code), Attribute::READONLY);
+    object.property(
+        js_string!("status"),
+        js_string!(status),
+        Attribute::READONLY,
+    );
+    object.property(js_string!("headers"), headers, Attribute::all());
+    object.property(
+        js_string!("responseTime"),
+        response_time as f64,
+        Attribute::READONLY,
+    );
+    native_fn(&mut object, "text", 0, move |_, _, _| {
+        let body = HostState::with(host, |host, _, _| {
+            host.response()
+                .map(|response| response.body.clone())
+                .unwrap_or_default()
+        });
+        Ok(JsValue::from(js_string!(body)))
+    });
+    native_fn(&mut object, "json", 0, move |_, _, context| {
+        let body = HostState::with(host, |host, _, _| {
+            host.response()
+                .map(|response| response.body.clone())
+                .unwrap_or_default()
+        });
+        let json: Value =
+            serde_json::from_str(&body).map_err(|error| script_js_error(error.to_string()))?;
+        JsValue::from_json(&json, context)
+    });
+    object.build().into()
+}
+
+fn string_arg(args: &[JsValue], index: usize, context: &mut Context) -> JsResult<String> {
+    args.get_or_undefined(index)
+        .to_string(context)
+        .map(|value| value.to_std_string_escaped())
+}
+
+fn header_arg(args: &[JsValue], context: &mut Context) -> JsResult<(String, String)> {
+    let object = args
+        .get_or_undefined(0)
+        .as_object()
+        .ok_or_else(|| type_error("header must be an object with key and value"))?;
+    let key = object
+        .get(js_string!("key"), context)?
+        .to_string(context)?
+        .to_std_string_escaped();
+    let value = object
+        .get(js_string!("value"), context)?
+        .to_string(context)?
+        .to_std_string_escaped();
+    Ok((key, value))
+}
+
+fn nullable_string(value: Option<String>) -> JsValue {
+    match value {
+        Some(value) => JsValue::from(js_string!(value)),
+        None => JsValue::null(),
+    }
+}
+
+fn console_string(value: &JsValue, context: &mut Context) -> JsResult<String> {
+    if let Some(value) = value.as_string() {
+        return Ok(value.to_std_string_escaped());
+    }
+    match value.to_json(context)? {
+        Some(value) => Ok(value.to_string()),
+        None => Ok("undefined".into()),
+    }
+}
+
+fn type_error(message: impl Into<String>) -> JsError {
+    JsNativeError::typ().with_message(message.into()).into()
+}
+
+fn script_js_error(message: String) -> JsError {
+    JsNativeError::error().with_message(message).into()
+}
+
+fn error_message(error: &JsError, context: &mut Context) -> String {
+    let message = if let Some(native) = error.as_native() {
+        native.message().to_owned()
+    } else if let Some(value) = error.as_opaque() {
+        if let Some(object) = value.as_object() {
+            object
+                .get(js_string!("message"), context)
+                .ok()
+                .filter(|message| !message.is_undefined())
+                .and_then(|message| message.to_string(context).ok())
+                .map(|message| message.to_std_string_escaped())
+                .unwrap_or_else(|| error.to_string())
+        } else {
+            value
+                .to_string(context)
+                .map(|message| message.to_std_string_escaped())
+                .unwrap_or_else(|_| error.to_string())
+        }
+    } else {
+        error.to_string()
+    };
+
+    if message.is_empty() {
+        let fallback = error.to_string();
+        if fallback.is_empty() {
+            "script error".into()
+        } else {
+            fallback
+        }
+    } else {
+        message
+    }
+}
+
+/// Canonical HTTP reason phrase for `code` (table in S7), `""` when unknown.
+pub fn status_phrase(code: u16) -> &'static str {
+    match code {
+        200 => "OK",
+        201 => "Created",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        422 => "Unprocessable Entity",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        _ => "",
+    }
+}
+
+const EXPECT_PRELUDE: &str = r#"
+pm.expect = function(actual) {
+    let negated = false;
+    const chain = {};
+
+    const show = function(value) {
+        try {
+            const rendered = JSON.stringify(value);
+            return rendered === undefined ? String(value) : rendered;
+        } catch (_) {
+            return String(value);
+        }
+    };
+    const deepEqual = function(left, right) {
+        if (left === right) return true;
+        if (left === null || right === null || typeof left !== "object" || typeof right !== "object") {
+            return false;
+        }
+        if (Array.isArray(left) !== Array.isArray(right)) return false;
+        const leftKeys = Object.keys(left);
+        const rightKeys = Object.keys(right);
+        if (leftKeys.length !== rightKeys.length) return false;
+        for (const key of leftKeys) {
+            if (!Object.prototype.hasOwnProperty.call(right, key)) return false;
+            if (!deepEqual(left[key], right[key])) return false;
+        }
+        return true;
+    };
+    const typeOf = function(value) {
+        if (Array.isArray(value)) return "array";
+        if (value === null) return "null";
+        return typeof value;
+    };
+    const check = function(condition, expectation) {
+        const wasNegated = negated;
+        negated = false;
+        if (wasNegated ? condition : !condition) {
+            throw new Error("expected " + show(actual) + (wasNegated ? " not" : "") + " to " + expectation);
+        }
+        return chain;
+    };
+    const flag = function(name, condition) {
+        Object.defineProperty(chain, name, {
+            configurable: true,
+            get: function() { return check(condition, "be " + name); }
+        });
+    };
+
+    Object.defineProperties(chain, {
+        to: { get: function() { return chain; } },
+        be: { get: function() { return chain; } },
+        have: { get: function() { return chain; } },
+        not: { get: function() { negated = !negated; return chain; } }
+    });
+    chain.equal = function(expected) {
+        return check(actual === expected, "equal " + show(expected));
+    };
+    chain.eql = function(expected) {
+        return check(deepEqual(actual, expected), "deeply equal " + show(expected));
+    };
+    chain.above = function(expected) {
+        return check(actual > expected, "be above " + show(expected));
+    };
+    chain.below = function(expected) {
+        return check(actual < expected, "be below " + show(expected));
+    };
+    chain.include = function(expected) {
+        const included = (typeof actual === "string" || Array.isArray(actual)) && actual.includes(expected);
+        return check(included, "include " + show(expected));
+    };
+    chain.property = function(name) {
+        const present = actual !== null && actual !== undefined && name in Object(actual);
+        return check(present, "have property " + show(name));
+    };
+    const typeAssertion = function(expected) {
+        return check(typeOf(actual) === expected, "be a " + show(expected));
+    };
+    chain.a = typeAssertion;
+    chain.an = typeAssertion;
+    chain.lengthOf = function(expected) {
+        const matches = actual !== null && actual !== undefined && actual.length === expected;
+        return check(matches, "have length " + show(expected));
+    };
+    flag("true", actual === true);
+    flag("false", actual === false);
+    flag("null", actual === null);
+    flag("undefined", actual === undefined);
+    flag("ok", Boolean(actual));
+    return chain;
+};
+"#;

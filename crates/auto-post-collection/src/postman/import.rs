@@ -248,3 +248,275 @@ fn parse_raw_language(
     }
 }
 
+fn parse_scripts(object: &Map<String, Value>, parent_path: &str) -> Result<Scripts, ImportError> {
+    let Some(value) = object.get("event") else {
+        return Ok(Scripts::default());
+    };
+    if value.is_null() {
+        return Ok(Scripts::default());
+    }
+
+    let events_path = child_path(parent_path, "event");
+    let mut scripts = Scripts::default();
+    for (index, value) in expect_array(value, &events_path)?.iter().enumerate() {
+        let event_path = format!("{events_path}[{index}]");
+        let event = expect_object(value, &event_path)?;
+        let listen = required_string(event, "listen", &event_path)?;
+        let script_path = child_path(&event_path, "script");
+        let script = expect_object(required_field(event, "script", &event_path)?, &script_path)?;
+        if script.contains_key("src") {
+            return Err(ImportError::invalid(
+                child_path(&script_path, "src"),
+                "unsupported script source",
+            ));
+        }
+        let exec_path = child_path(&script_path, "exec");
+        let source =
+            string_array(required_field(script, "exec", &script_path)?, &exec_path)?.join("\n");
+        match listen {
+            "prerequest" => append_script(&mut scripts.prerequest, source),
+            "test" => append_script(&mut scripts.test, source),
+            unsupported => {
+                return Err(ImportError::invalid(
+                    child_path(&event_path, "listen"),
+                    format!("unsupported event listen `{unsupported}`"),
+                ));
+            }
+        }
+    }
+    Ok(scripts)
+}
+
+fn append_script(target: &mut Option<String>, source: String) {
+    match target {
+        Some(existing) => {
+            existing.push('\n');
+            existing.push_str(&source);
+        }
+        None => *target = Some(source),
+    }
+}
+
+fn parse_optional_auth(
+    object: &Map<String, Value>,
+    parent_path: &str,
+) -> Result<Option<Auth>, ImportError> {
+    let Some(value) = object.get("auth") else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+
+    let path = child_path(parent_path, "auth");
+    let auth = expect_object(value, &path)?;
+    let kind = required_string(auth, "type", &path)?;
+    match kind {
+        "noauth" => Ok(Some(Auth::NoAuth)),
+        "bearer" => Ok(Some(Auth::Bearer {
+            token: auth_parameter(auth, "bearer", "token", &path)?,
+        })),
+        "basic" => Ok(Some(Auth::Basic {
+            username: auth_parameter(auth, "basic", "username", &path)?,
+            password: auth_parameter(auth, "basic", "password", &path)?,
+        })),
+        "apikey" => {
+            let key = auth_parameter(auth, "apikey", "key", &path)?;
+            let value = auth_parameter(auth, "apikey", "value", &path)?;
+            let location_value = auth_parameter(auth, "apikey", "in", &path)?;
+            let location = match location_value.as_str() {
+                "" | "header" => ApiKeyLocation::Header,
+                "query" => ApiKeyLocation::Query,
+                unsupported => {
+                    return Err(ImportError::invalid(
+                        child_path(&path, "apikey"),
+                        format!("unsupported api key location `{unsupported}`"),
+                    ));
+                }
+            };
+            Ok(Some(Auth::ApiKey {
+                key,
+                value,
+                location,
+            }))
+        }
+        unsupported => Err(ImportError::invalid(
+            child_path(&path, "type"),
+            format!("unsupported auth type `{unsupported}`"),
+        )),
+    }
+}
+
+fn auth_parameter(
+    auth: &Map<String, Value>,
+    kind: &str,
+    parameter: &str,
+    auth_path: &str,
+) -> Result<String, ImportError> {
+    let Some(value) = auth.get(kind) else {
+        return Ok(String::new());
+    };
+    if value.is_null() {
+        return Ok(String::new());
+    }
+    let parameters_path = child_path(auth_path, kind);
+    for (index, value) in expect_array(value, &parameters_path)?.iter().enumerate() {
+        let entry_path = format!("{parameters_path}[{index}]");
+        let entry = expect_object(value, &entry_path)?;
+        let Some(key) = entry.get("key") else {
+            continue;
+        };
+        let key = key
+            .as_str()
+            .ok_or_else(|| ImportError::invalid(child_path(&entry_path, "key"), EXPECTED_STRING))?;
+        if key != parameter {
+            continue;
+        }
+        return match entry.get("value") {
+            None | Some(Value::Null) => Ok(String::new()),
+            Some(Value::String(value)) => Ok(value.clone()),
+            Some(_) => Err(ImportError::invalid(
+                child_path(&entry_path, "value"),
+                EXPECTED_STRING,
+            )),
+        };
+    }
+    Ok(String::new())
+}
+
+fn parse_variables(
+    object: &Map<String, Value>,
+    parent_path: &str,
+) -> Result<Vec<Variable>, ImportError> {
+    let Some(value) = object.get("variable") else {
+        return Ok(Vec::new());
+    };
+    if value.is_null() {
+        return Ok(Vec::new());
+    }
+    let variables_path = child_path(parent_path, "variable");
+    expect_array(value, &variables_path)?
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let path = format!("{variables_path}[{index}]");
+            let object = expect_object(value, &path)?;
+            Ok(Variable {
+                key: required_string(object, "key", &path)?.to_owned(),
+                value: required_field(object, "value", &path)?.clone(),
+                secret: false,
+                enabled: true,
+            })
+        })
+        .collect()
+}
+
+fn parse_assertions(
+    object: &Map<String, Value>,
+    parent_path: &str,
+) -> Result<Vec<Assertion>, ImportError> {
+    let Some(value) = object.get("x-auto-post-assertions") else {
+        return Ok(Vec::new());
+    };
+    if value.is_null() {
+        return Ok(Vec::new());
+    }
+    let assertions_path = child_path(parent_path, "x-auto-post-assertions");
+    expect_array(value, &assertions_path)?
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            serde_json::from_value(value.clone()).map_err(|error| {
+                ImportError::invalid(format!("{assertions_path}[{index}]"), error.to_string())
+            })
+        })
+        .collect()
+}
+
+fn parse_description(
+    object: &Map<String, Value>,
+    parent_path: &str,
+) -> Result<Option<String>, ImportError> {
+    let Some(value) = object.get("description") else {
+        return Ok(None);
+    };
+    match value {
+        Value::Null => Ok(None),
+        Value::String(description) => Ok(Some(description.clone())),
+        Value::Object(description) => {
+            let path = child_path(parent_path, "description");
+            Ok(Some(
+                required_string(description, "content", &path)?.to_owned(),
+            ))
+        }
+        _ => Err(ImportError::invalid(
+            child_path(parent_path, "description"),
+            EXPECTED_STRING,
+        )),
+    }
+}
+
+fn parse_disabled(object: &Map<String, Value>, parent_path: &str) -> Result<bool, ImportError> {
+    match object.get("disabled") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(disabled)) => Ok(*disabled),
+        Some(_) => Err(ImportError::invalid(
+            child_path(parent_path, "disabled"),
+            "expected a boolean",
+        )),
+    }
+}
+
+fn required_string<'a>(
+    object: &'a Map<String, Value>,
+    field: &str,
+    parent_path: &str,
+) -> Result<&'a str, ImportError> {
+    let value = required_field(object, field, parent_path)?;
+    value
+        .as_str()
+        .ok_or_else(|| ImportError::invalid(child_path(parent_path, field), EXPECTED_STRING))
+}
+
+fn required_field<'a>(
+    object: &'a Map<String, Value>,
+    field: &str,
+    parent_path: &str,
+) -> Result<&'a Value, ImportError> {
+    object
+        .get(field)
+        .ok_or_else(|| ImportError::invalid(child_path(parent_path, field), "missing field"))
+}
+
+fn expect_object<'a>(value: &'a Value, path: &str) -> Result<&'a Map<String, Value>, ImportError> {
+    value
+        .as_object()
+        .ok_or_else(|| ImportError::invalid(path, "expected an object"))
+}
+
+fn expect_array<'a>(value: &'a Value, path: &str) -> Result<&'a Vec<Value>, ImportError> {
+    value
+        .as_array()
+        .ok_or_else(|| ImportError::invalid(path, "expected an array"))
+}
+
+fn string_array(value: &Value, path: &str) -> Result<Vec<String>, ImportError> {
+    expect_array(value, path)?
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| ImportError::invalid(format!("{path}[{index}]"), EXPECTED_STRING))
+        })
+        .collect()
+}
+
+fn child_path(parent: &str, field: &str) -> String {
+    if parent.is_empty() {
+        field.to_owned()
+    } else {
+        format!("{parent}.{field}")
+    }
+}

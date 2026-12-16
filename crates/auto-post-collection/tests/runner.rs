@@ -388,3 +388,346 @@ async fn auth_inheritance_and_explicit_header_override_apply_to_sent_requests() 
     assert_eq!(requests[2].url, "http://api.test/x?z=1&api_key=a%20b#frag");
 }
 
+#[tokio::test]
+async fn scripts_run_in_order_expose_pm_and_mutate_the_outgoing_request() {
+    let mut collection = collection(vec![Item::Folder({
+        let mut f = folder(
+            "Work",
+            vec![Item::Request({
+                let mut req = request("check", "GET", "http://api.test/me");
+                req.auth = Some(Auth::NoAuth);
+                req.scripts = scripts(
+                    Some(
+                        "console.log('pre-item'); pm.variables.set('local_only', 'L'); \
+                         pm.request.headers.upsert({key: 'X-Added', value: '{{who}}'});",
+                    ),
+                    Some(
+                        "console.log('post-item'); \
+                         pm.test('item status', function() { pm.expect(pm.response.code).to.equal(200); });",
+                    ),
+                );
+                req
+            })],
+        );
+        f.scripts = scripts(
+            Some("console.log('pre-folder');"),
+            Some(
+                "console.log('post-folder'); \
+                 pm.test('folder sees response', function() { pm.expect(pm.response.headers.get('X-Trace')).to.equal('t1'); });",
+            ),
+        );
+        f
+    })]);
+    collection.scripts = scripts(
+        Some("console.log('pre-collection'); pm.environment.set('from_pre', 'yes');"),
+        Some(
+            "console.log('post-collection'); \
+             pm.test('collection test', function() { pm.expect(pm.variables.get('from_pre')).to.equal('yes'); });",
+        ),
+    );
+    let environment = env(&[("who", json!("world"))]);
+    let http = FakeHttp::new(|_| {
+        Ok(HttpResponse::new(
+            200,
+            [("X-Trace", "t1")]
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value.to_owned())),
+            "{\"ok\":true}",
+        ))
+    });
+    let report = run_collection(&collection, options(environment), &http)
+        .await
+        .unwrap();
+    assert_eq!(report.passed, 1);
+    let item = &report.items[0];
+    assert_eq!(
+        item.logs,
+        [
+            "pre-collection",
+            "pre-folder",
+            "pre-item",
+            "post-item",
+            "post-folder",
+            "post-collection"
+        ]
+    );
+    let names: Vec<&str> = item.tests.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["item status", "folder sees response", "collection test"]
+    );
+    assert!(item.tests.iter().all(|t| t.passed));
+    let sent = &http.requests()[0];
+    assert_eq!(sent.headers.get("X-Added").unwrap(), "world");
+}
+
+#[tokio::test]
+async fn failing_assertions_and_pm_tests_fail_the_item_without_item_error() {
+    let mut req = request("missing", "GET", "http://api.test/missing");
+    req.assertions = vec![Assertion::StatusEquals { value: 200 }];
+    req.scripts = scripts(
+        None,
+        Some("pm.test('boom', function () { throw new Error('nope'); });"),
+    );
+    let collection = collection(vec![Item::Request(req)]);
+    let http = FakeHttp::always(404, json!({}));
+    let report = run_collection(&collection, options(Environment::empty()), &http)
+        .await
+        .unwrap();
+    assert_eq!(report.passed, 0);
+    assert_eq!(report.failed, 1);
+    let item = &report.items[0];
+    assert!(!item.passed);
+    assert!(item.error.is_none());
+    assert_eq!(item.tests[0].name, "status equals 200");
+    assert!(!item.tests[0].passed);
+    assert_eq!(
+        item.tests[0].error.as_deref(),
+        Some("expected status 200, got 404")
+    );
+    assert_eq!(item.tests[1].name, "boom");
+    assert!(!item.tests[1].passed);
+    assert!(item.tests[1].error.as_deref().unwrap().contains("nope"));
+}
+
+#[tokio::test]
+async fn transport_errors_fail_the_item_without_response_or_tests() {
+    let mut req = request("unreachable", "GET", "http://api.test/x");
+    req.assertions = vec![Assertion::StatusEquals { value: 200 }];
+    let collection = collection(vec![Item::Request(req)]);
+    let http = FakeHttp::new(|_| {
+        Err(HttpError::Transport {
+            url: "http://api.test/x".into(),
+            message: "connection refused".into(),
+        })
+    });
+    let report = run_collection(&collection, options(Environment::empty()), &http)
+        .await
+        .unwrap();
+    let item = &report.items[0];
+    assert!(!item.passed);
+    assert!(item.response.is_none());
+    assert!(item.tests.is_empty());
+    assert!(item
+        .error
+        .as_deref()
+        .unwrap()
+        .contains("connection refused"));
+}
+
+#[tokio::test]
+async fn template_and_script_errors_fail_items_with_exact_prefixes() {
+    // Unknown variable in URL: no request is sent.
+    {
+        let coll = collection(vec![Item::Request(request(
+            "bad_url",
+            "GET",
+            "http://api.test/{{missing}}",
+        ))]);
+        let http = FakeHttp::always(200, json!({}));
+        let report = run_collection(&coll, options(Environment::empty()), &http)
+            .await
+            .unwrap();
+        assert_eq!(
+            report.items[0].error.as_deref(),
+            Some("unknown variable `missing`")
+        );
+        assert!(report.items[0].response.is_none());
+        assert!(http.requests().is_empty());
+    }
+
+    // Pre-request error at request level: no request is sent.
+    {
+        let mut req = request("R", "GET", "http://api.test/x");
+        req.scripts = scripts(Some("throw new Error('bad pre');"), None);
+        let coll = collection(vec![Item::Request(req)]);
+        let http = FakeHttp::always(200, json!({}));
+        let report = run_collection(&coll, options(Environment::empty()), &http)
+            .await
+            .unwrap();
+        let error = report.items[0].error.as_deref().unwrap();
+        assert!(
+            error.starts_with("pre-request script at request \"R\":"),
+            "{error}"
+        );
+        assert!(error.contains("bad pre"));
+        assert!(http.requests().is_empty());
+    }
+
+    // Pre-request error at folder level.
+    {
+        let mut f = folder(
+            "F",
+            vec![Item::Request(request("inner", "GET", "http://api.test/x"))],
+        );
+        f.scripts = scripts(Some("throw new Error('folder pre');"), None);
+        let coll = collection(vec![Item::Folder(f)]);
+        let http = FakeHttp::always(200, json!({}));
+        let report = run_collection(&coll, options(Environment::empty()), &http)
+            .await
+            .unwrap();
+        let error = report.items[0].error.as_deref().unwrap();
+        assert!(
+            error.starts_with("pre-request script at folder \"F\":"),
+            "{error}"
+        );
+    }
+
+    // Test script error: response kept, previous assertion tests kept.
+    {
+        let mut req = request("R", "GET", "http://api.test/x");
+        req.assertions = vec![Assertion::StatusEquals { value: 200 }];
+        req.scripts = scripts(None, Some("throw new Error('bad post');"));
+        let coll = collection(vec![Item::Request(req)]);
+        let http = FakeHttp::always(200, json!({}));
+        let report = run_collection(&coll, options(Environment::empty()), &http)
+            .await
+            .unwrap();
+        let item = &report.items[0];
+        let error = item.error.as_deref().unwrap();
+        assert!(
+            error.starts_with("test script at request \"R\":"),
+            "{error}"
+        );
+        assert!(error.contains("bad post"));
+        assert!(item.response.is_some());
+        assert_eq!(item.tests.len(), 1);
+        assert!(item.tests[0].passed);
+        assert!(!item.passed);
+    }
+}
+
+#[tokio::test]
+async fn variables_persist_across_items_and_local_scope_is_fresh_per_item() {
+    let mut first = request("set", "GET", "http://api.test/set");
+    first.scripts = scripts(
+        Some(
+            "pm.environment.set('token', 'abc'); pm.globals.set('g', 'G'); \
+             pm.collectionVariables.set('c', 'C'); pm.variables.set('l', 'L');",
+        ),
+        None,
+    );
+    let mut second = request("use", "GET", "http://api.test/{{token}}/{{g}}/{{c}}");
+    second.scripts = scripts(
+        Some(
+            "pm.test('local is fresh', function() { \
+               pm.expect(pm.variables.has('l')).to.equal(false); \
+               pm.expect(pm.environment.get('token')).to.equal('abc'); \
+             });",
+        ),
+        None,
+    );
+    let collection = collection(vec![Item::Request(first), Item::Request(second)]);
+    let http = FakeHttp::always(200, json!({}));
+    let report = run_collection(&collection, options(Environment::empty()), &http)
+        .await
+        .unwrap();
+    assert_eq!(report.failed, 0);
+    assert_eq!(http.requests()[1].url, "http://api.test/abc/G/C");
+    // The item-level pm.test in a pre-request script is recorded and passes.
+    assert_eq!(report.items[1].tests.len(), 1);
+    assert!(report.items[1].tests[0].passed);
+}
+
+#[tokio::test]
+async fn folder_variables_overlay_collection_without_leaking_to_siblings() {
+    let mut f = folder(
+        "F",
+        vec![Item::Request(request("inside", "GET", "{{x}}/{{only}}"))],
+    );
+    f.variables = vec![
+        variable("x", json!("folder"), false, true),
+        variable("only", json!("f"), false, true),
+    ];
+    let collection = collection(vec![
+        Item::Folder(f),
+        Item::Request(request("outside", "GET", "{{x}}")),
+    ]);
+    let mut collection = collection;
+    collection.variables = vec![variable("x", json!("collection"), false, true)];
+    let http = FakeHttp::always(200, json!({}));
+    let report = run_collection(&collection, options(Environment::empty()), &http)
+        .await
+        .unwrap();
+    assert_eq!(report.failed, 0);
+    let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
+    assert_eq!(urls, ["folder/f", "collection"]);
+}
+
+#[tokio::test]
+async fn secrets_are_redacted_in_report_urls_and_transport_errors() {
+    let environment = Environment {
+        name: "secrets".into(),
+        values: vec![
+            variable("base_url", json!("http://api.test"), false, true),
+            variable("token", json!("s3cr3t"), true, true),
+        ],
+    };
+    let mut req = request("me", "GET", "{{base_url}}/me?t={{token}}");
+    req.headers = vec![header("Authorization", "Bearer {{token}}")];
+    let collection = collection(vec![Item::Request(req)]);
+    let http = FakeHttp::new(|_| {
+        Err(HttpError::Transport {
+            url: "http://api.test/me?t=s3cr3t".into(),
+            message: "refused".into(),
+        })
+    });
+    let report = run_collection(&collection, options(environment), &http)
+        .await
+        .unwrap();
+    let item = &report.items[0];
+    assert_eq!(item.url, "http://api.test/me?t=***");
+    let error = item.error.as_deref().unwrap();
+    assert!(!error.contains("s3cr3t"), "{error}");
+    // The actual request still carried the real secret.
+    assert_eq!(http.requests()[0].url, "http://api.test/me?t=s3cr3t");
+}
+
+#[tokio::test]
+async fn duplicate_headers_keep_the_last_and_disabled_headers_are_skipped() {
+    let mut req = request("h", "GET", "http://api.test/h");
+    req.headers = vec![
+        header("X-A", "1"),
+        header("x-a", "2"),
+        Header {
+            name: "X-Skip".into(),
+            value: "no".into(),
+            disabled: true,
+        },
+    ];
+    let collection = collection(vec![Item::Request(req)]);
+    let http = FakeHttp::always(200, json!({}));
+    run_collection(&collection, options(Environment::empty()), &http)
+        .await
+        .unwrap();
+    let sent = &http.requests()[0];
+    assert_eq!(sent.headers.len(), 1);
+    assert_eq!(sent.headers.get("x-a").unwrap(), "2");
+    assert!(!sent.headers.contains_key("X-Skip"));
+    assert_eq!(sent.method, HttpMethod::Get);
+    assert!(sent.body.is_none());
+}
+
+#[tokio::test]
+async fn options_method_body_urlencoded_default_and_overrides() {
+    let environment = env(&[("who", json!("ada"))]);
+    let mut req = request("opts", "options", "http://api.test/opts");
+    req.body = Some(Body::UrlEncoded(vec![KeyValue {
+        key: "who".into(),
+        value: "{{who}}".into(),
+        disabled: false,
+    }]));
+    let collection = collection(vec![Item::Request(req)]);
+    let http = FakeHttp::always(204, json!({}));
+    let mut opts = options(environment);
+    opts.overrides.insert("who".into(), json!("grace"));
+    let report = run_collection(&collection, opts, &http).await.unwrap();
+    assert_eq!(report.passed, 1);
+    let sent = &http.requests()[0];
+    assert_eq!(sent.method, HttpMethod::Options);
+    assert_eq!(
+        sent.headers.get("Content-Type").unwrap(),
+        "application/x-www-form-urlencoded"
+    );
+    assert_eq!(sent.body, Some(RequestBody::Text("who=grace".into())));
+}

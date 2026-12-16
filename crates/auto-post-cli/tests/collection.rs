@@ -282,3 +282,282 @@ fn run_exits_1_and_still_prints_report_when_items_fail() {
     assert!(item["tests"].as_array().unwrap().is_empty());
 }
 
+#[test]
+fn run_rejects_unknown_selection_and_broken_environment_with_exit_code_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let collection = dir.path().join("collection.json");
+    std::fs::write(
+        &collection,
+        serde_json::json!({
+            "info": {"name": "sel", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item": [{"name": "one", "request": {"method": "GET", "url": "http://127.0.0.1:1/x"}}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let output = auto_post(&[
+        "collection",
+        "run",
+        collection.to_str().unwrap(),
+        "--folder",
+        "Ghost",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("error:"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("folder \"Ghost\" matched no items"),
+        "stderr: {stderr}"
+    );
+    assert!(output.stdout.is_empty());
+
+    let bad_env = dir.path().join("bad-env.json");
+    std::fs::write(&bad_env, r#"{"values": {}}"#).unwrap();
+    let output = auto_post(&[
+        "collection",
+        "run",
+        collection.to_str().unwrap(),
+        "--environment",
+        bad_env.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("error:"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("values: expected an array"),
+        "stderr: {stderr}"
+    );
+
+    let missing = dir.path().join("missing.json");
+    let output = auto_post(&["collection", "run", missing.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("error:"), "stderr: {stderr}");
+    assert!(stderr.contains("cannot read"), "stderr: {stderr}");
+}
+
+#[test]
+fn run_redacts_percent_encoded_secret_in_apikey_query() {
+    let (base_url, server) = serve(1, 200, r#"{"ok":true}"#);
+    let dir = tempfile::tempdir().unwrap();
+    let collection = dir.path().join("collection.json");
+    std::fs::write(
+        &collection,
+        serde_json::json!({
+            "info": {"name": "apikey", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item": [{
+                "name": "secret_query",
+                "request": {
+                    "method": "GET",
+                    "url": "{{base_url}}/x",
+                    "auth": {
+                        "type": "apikey",
+                        "apikey": [
+                            {"key": "key", "value": "api_key"},
+                            {"key": "value", "value": "{{api_secret}}"},
+                            {"key": "in", "value": "query"}
+                        ]
+                    }
+                }
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let environment = dir.path().join("env.json");
+    std::fs::write(
+        &environment,
+        serde_json::json!({
+            "name": "env",
+            "values": [
+                {"key": "base_url", "value": base_url, "type": "default", "enabled": true},
+                {"key": "api_secret", "value": "abc+def/ghi=", "type": "secret", "enabled": true}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let output = auto_post(&[
+        "collection",
+        "run",
+        collection.to_str().unwrap(),
+        "--environment",
+        environment.to_str().unwrap(),
+        "--verbose",
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["passed"], 1);
+    assert_eq!(
+        report["items"][0]["url"],
+        format!("{base_url}/x?api_key=***")
+    );
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for leaked in ["abc+def/ghi=", "abc%2Bdef%2Fghi%3D"] {
+        assert!(!stdout.contains(leaked), "stdout leaks {leaked}: {stdout}");
+        assert!(!stderr.contains(leaked), "stderr leaks {leaked}: {stderr}");
+    }
+    assert!(stderr.contains("-> GET "), "stderr: {stderr}");
+    assert!(stderr.contains("api_key=***"), "stderr: {stderr}");
+
+    // The real request still carried the encoded secret.
+    let received = server.join().unwrap();
+    assert!(
+        received[0].starts_with("GET /x?api_key=abc%2Bdef%2Fghi%3D "),
+        "{}",
+        received[0]
+    );
+}
+
+#[test]
+fn globals_and_folder_flags_apply_to_the_run() {
+    let (base_url, server) = serve(1, 200, r#"{"ok":true}"#);
+    let dir = tempfile::tempdir().unwrap();
+    let collection = dir.path().join("collection.json");
+    std::fs::write(
+        &collection,
+        serde_json::json!({
+            "info": {"name": "scopes", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item": [
+                {
+                    "name": "Group A",
+                    "item": [{
+                        "name": "in_a",
+                        "request": {
+                            "method": "GET",
+                            "url": "{{base_url}}/a?g={{global_only}}&s={{shared}}"
+                        }
+                    }]
+                },
+                {"name": "outside", "request": {"method": "GET", "url": "http://127.0.0.1:1/never"}}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let environment = dir.path().join("env.json");
+    std::fs::write(
+        &environment,
+        serde_json::json!({
+            "name": "env",
+            "values": [
+                {"key": "base_url", "value": base_url, "type": "default", "enabled": true},
+                {"key": "shared", "value": "from_env", "type": "default", "enabled": true}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let globals = dir.path().join("globals.json");
+    std::fs::write(
+        &globals,
+        serde_json::json!({
+            "name": "globals",
+            "values": [
+                {"key": "global_only", "value": "G", "enabled": true},
+                {"key": "shared", "value": "from_globals", "enabled": true},
+                {"key": "off", "value": "no", "enabled": false}
+            ],
+            "_postman_variable_scope": "globals"
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let output = auto_post(&[
+        "collection",
+        "run",
+        collection.to_str().unwrap(),
+        "--environment",
+        environment.to_str().unwrap(),
+        "--globals",
+        globals.to_str().unwrap(),
+        "--folder",
+        "Group A",
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["passed"], 1);
+    assert_eq!(report["items"].as_array().unwrap().len(), 1);
+    assert_eq!(report["items"][0]["name"], "in_a");
+    assert_eq!(
+        report["items"][0]["path"],
+        serde_json::json!(["Group A", "in_a"])
+    );
+
+    // Global-only variables resolve from --globals and environment wins when
+    // both scopes define the same key.
+    let received = server.join().unwrap();
+    assert_eq!(received.len(), 1);
+    assert!(
+        received[0].starts_with("GET /a?g=G&s=from_env "),
+        "{}",
+        received[0]
+    );
+}
+
+#[test]
+fn collection_usage_errors_exit_with_code_2() {
+    assert_eq!(auto_post(&["collection"]).status.code(), Some(2));
+    assert_eq!(auto_post(&["collection", "run"]).status.code(), Some(2));
+    assert_eq!(
+        auto_post(&["collection", "run", "x.json", "--var", "novalue"])
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn var_and_item_selection_flags_apply_to_the_run() {
+    let (base_url, server) = serve(1, 200, r#"{"ok":true}"#);
+    let dir = tempfile::tempdir().unwrap();
+    let collection = dir.path().join("collection.json");
+    std::fs::write(
+        &collection,
+        serde_json::json!({
+            "info": {"name": "flags", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item": [
+                {"name": "skip_me", "request": {"method": "GET", "url": "http://127.0.0.1:1/never"}},
+                {"name": "pick_me", "request": {"method": "GET", "url": "{{base_url}}/picked?who={{who}}"}}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let output = auto_post(&[
+        "collection",
+        "run",
+        collection.to_str().unwrap(),
+        "--item",
+        "pick_me",
+        "--var",
+        &format!("base_url={base_url}"),
+        "--var",
+        "who=grace",
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["passed"], 1);
+    assert_eq!(report["items"].as_array().unwrap().len(), 1);
+    assert_eq!(report["items"][0]["name"], "pick_me");
+    let received = server.join().unwrap();
+    assert!(
+        received[0].starts_with("GET /picked?who=grace "),
+        "{}",
+        received[0]
+    );
+}

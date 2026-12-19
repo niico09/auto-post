@@ -121,7 +121,8 @@ pub fn resolve_string(input: &str, store: &VariableStore) -> Result<String, Temp
 
 /// Replaces every non-empty secret value found in `text` (raw and its
 /// percent-encoded form) with `***`, longest form first so partial matches
-/// cannot leak.
+/// cannot leak. Percent-escape hex digits match in either case, so lowercase
+/// encodings such as `%2f` are masked too.
 pub fn redact_secrets(text: &str, secrets: &[String]) -> String {
     let mut forms: Vec<String> = Vec::new();
     for secret in secrets {
@@ -138,9 +139,63 @@ pub fn redact_secrets(text: &str, secrets: &[String]) -> String {
     forms.dedup();
     let mut redacted = text.to_owned();
     for form in forms {
-        redacted = redacted.replace(form.as_str(), "***");
+        redacted = replace_ignoring_hex_case(&redacted, &form, "***");
     }
     redacted
+}
+
+/// Replaces every occurrence of `pattern` in `text`, comparing ASCII hex
+/// digits that follow a `%` escape in `pattern` without regard to case.
+fn replace_ignoring_hex_case(text: &str, pattern: &str, replacement: &str) -> String {
+    let needle = pattern.as_bytes();
+    if needle.is_empty() {
+        return text.to_owned();
+    }
+    let haystack = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < haystack.len() {
+        if index + needle.len() <= haystack.len()
+            && matches_ignoring_hex_case(&haystack[index..], needle)
+        {
+            out.push_str(replacement);
+            index += needle.len();
+        } else {
+            let ch = text[index..]
+                .chars()
+                .next()
+                .expect("index is a char boundary");
+            out.push(ch);
+            index += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn matches_ignoring_hex_case(haystack: &[u8], needle: &[u8]) -> bool {
+    let mut index = 0;
+    while index < needle.len() {
+        let expected = needle[index];
+        if expected == b'%'
+            && index + 2 < needle.len()
+            && needle[index + 1].is_ascii_hexdigit()
+            && needle[index + 2].is_ascii_hexdigit()
+        {
+            if haystack[index] != b'%'
+                || !haystack[index + 1].eq_ignore_ascii_case(&needle[index + 1])
+                || !haystack[index + 2].eq_ignore_ascii_case(&needle[index + 2])
+            {
+                return false;
+            }
+            index += 3;
+        } else {
+            if haystack[index] != expected {
+                return false;
+            }
+            index += 1;
+        }
+    }
+    true
 }
 
 /// Percent-encodes everything except RFC 3986 unreserved characters
@@ -309,10 +364,10 @@ mod tests {
         assert_eq!(percent_encode(&secret), "abc%2Bdef%2Fghi%3D");
         assert_eq!(
             redact_secrets(
-                "raw=abc+def/ghi= enc=abc%2Bdef%2Fghi%3D",
+                "raw=abc+def/ghi= enc=abc%2Bdef%2Fghi%3D low=abc%2bdef%2fghi%3d",
                 std::slice::from_ref(&secret)
             ),
-            "raw=*** enc=***"
+            "raw=*** enc=*** low=***"
         );
     }
 }

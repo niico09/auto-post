@@ -209,7 +209,14 @@ fn export_variables(variables: &[Variable]) -> Value {
             .iter()
             .map(|variable| {
                 let value = auto_post_core::template::stringify(&variable.value);
-                json!({ "key": variable.key, "value": value })
+                let mut exported = json!({ "key": variable.key, "value": value });
+                if variable.secret {
+                    exported["type"] = json!("secret");
+                }
+                if !variable.enabled {
+                    exported["disabled"] = json!(true);
+                }
+                exported
             })
             .collect(),
     )

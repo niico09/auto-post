@@ -6,6 +6,7 @@ use crate::model::{
     ApiKeyLocation, Assertion, Auth, Body, Collection, Folder, Header, Item, KeyValue, RequestItem,
     Scripts, Variable,
 };
+use crate::variables::percent_encode;
 
 const EXPECTED_STRING: &str = "expected a string";
 
@@ -124,7 +125,11 @@ fn parse_url(value: &Value, path: &str) -> Result<String, ImportError> {
 
     let protocol = required_string(object, "protocol", path)?;
     let host_path = child_path(path, "host");
-    let host = string_array(required_field(object, "host", path)?, &host_path)?.join(".");
+    let mut host = string_array(required_field(object, "host", path)?, &host_path)?.join(".");
+    if let Some(port) = optional_non_empty_string(object, "port", path)? {
+        host.push(':');
+        host.push_str(port);
+    }
     let path_path = child_path(path, "path");
     let path_segments = string_array(required_field(object, "path", path)?, &path_path)?.join("/");
     let mut raw = format!("{protocol}://{host}/{path_segments}");
@@ -138,13 +143,17 @@ fn parse_url(value: &Value, path: &str) -> Result<String, ImportError> {
             let key = required_string(entry, "key", &entry_path)?;
             let value = required_string(entry, "value", &entry_path)?;
             if !parse_disabled(entry, &entry_path)? {
-                query.push(format!("{key}={value}"));
+                query.push(format!("{}={}", percent_encode(key), percent_encode(value)));
             }
         }
     }
     if !query.is_empty() {
         raw.push('?');
         raw.push_str(&query.join("&"));
+    }
+    if let Some(hash) = optional_non_empty_string(object, "hash", path)? {
+        raw.push('#');
+        raw.push_str(hash);
     }
 
     Ok(raw)
@@ -401,11 +410,19 @@ fn parse_variables(
         .map(|(index, value)| {
             let path = format!("{variables_path}[{index}]");
             let object = expect_object(value, &path)?;
+            let secret = match object.get("type") {
+                None | Some(Value::Null) => false,
+                Some(kind) => {
+                    kind.as_str().ok_or_else(|| {
+                        ImportError::invalid(child_path(&path, "type"), EXPECTED_STRING)
+                    })? == "secret"
+                }
+            };
             Ok(Variable {
                 key: required_string(object, "key", &path)?.to_owned(),
                 value: required_field(object, "value", &path)?.clone(),
-                secret: false,
-                enabled: true,
+                secret,
+                enabled: !parse_disabled(object, &path)?,
             })
         })
         .collect()
@@ -451,6 +468,22 @@ fn parse_description(
         }
         _ => Err(ImportError::invalid(
             child_path(parent_path, "description"),
+            EXPECTED_STRING,
+        )),
+    }
+}
+
+fn optional_non_empty_string<'a>(
+    object: &'a Map<String, Value>,
+    field: &str,
+    parent_path: &str,
+) -> Result<Option<&'a str>, ImportError> {
+    match object.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if text.is_empty() => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str())),
+        Some(_) => Err(ImportError::invalid(
+            child_path(parent_path, field),
             EXPECTED_STRING,
         )),
     }

@@ -197,7 +197,7 @@ fn imports_nested_items_descriptions_urls_headers_and_bodies() {
 
     let nested = folder(&outer.items[1]);
     let form = request(&nested.items[0]);
-    assert_eq!(form.url, "https://api.example.test/v1/items?q=a b");
+    assert_eq!(form.url, "https://api.example.test/v1/items?q=a%20b");
     assert_eq!(
         form.body,
         Some(Body::UrlEncoded(vec![
@@ -474,7 +474,7 @@ fn exports_canonical_request_url_header_and_body_shapes() {
     let form = &nested["item"][0];
     assert_eq!(
         form["request"]["url"],
-        "https://api.example.test/v1/items?q=a b"
+        "https://api.example.test/v1/items?q=a%20b"
     );
     assert_eq!(form["request"]["body"]["urlencoded"][0]["type"], "text");
     assert!(form["request"]["body"]["urlencoded"][0]
@@ -584,4 +584,70 @@ fn round_trips_a_rich_imported_collection() {
     let text = serde_json::to_string(&exported).unwrap();
     let reparsed = import_collection(&text).unwrap();
     assert_eq!(reparsed, imported);
+}
+
+#[test]
+fn reconstructs_url_objects_with_port_hash_and_encoded_query() {
+    let document = json!({
+        "info": { "name": "URL objects" },
+        "item": [{
+            "name": "pinned",
+            "request": {
+                "method": "GET",
+                "url": {
+                    "protocol": "http",
+                    "host": ["localhost"],
+                    "port": "8080",
+                    "path": ["v1", "ping"],
+                    "query": [{ "key": "q", "value": "a b&c" }],
+                    "hash": "section"
+                }
+            }
+        }]
+    });
+    let collection = import_value(&document).unwrap();
+    let item = request(&collection.items[0]);
+    assert_eq!(
+        item.url,
+        "http://localhost:8080/v1/ping?q=a%20b%26c#section"
+    );
+}
+
+#[test]
+fn imports_disabled_and_secret_collection_variables() {
+    let document = json!({
+        "info": { "name": "Variables" },
+        "variable": [
+            { "key": "off", "value": "no", "disabled": true },
+            { "key": "token", "value": "t", "type": "secret" },
+            { "key": "plain", "value": "yes" }
+        ],
+        "item": []
+    });
+    let collection = import_value(&document).unwrap();
+    assert_eq!(collection.variables.len(), 3);
+    assert!(!collection.variables[0].enabled);
+    assert!(!collection.variables[0].secret);
+    assert!(collection.variables[1].enabled);
+    assert!(collection.variables[1].secret);
+    assert!(collection.variables[2].enabled);
+    assert!(!collection.variables[2].secret);
+}
+
+#[test]
+fn round_trips_disabled_and_secret_collection_variables() {
+    let document = json!({
+        "info": { "name": "Variables" },
+        "variable": [
+            { "key": "off", "value": "no", "disabled": true },
+            { "key": "token", "value": "t", "type": "secret" }
+        ],
+        "item": []
+    });
+    let imported = import_value(&document).unwrap();
+    let exported = export_collection(&imported).unwrap();
+    assert_eq!(exported["variable"][0]["disabled"], true);
+    assert_eq!(exported["variable"][1]["type"], "secret");
+    let reimported = import_value(&exported).unwrap();
+    assert_eq!(reimported, imported);
 }

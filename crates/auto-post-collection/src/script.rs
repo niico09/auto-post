@@ -197,12 +197,17 @@ fn install_pm(context: &mut Context, host: *mut HostState) -> JsResult<()> {
             .ok_or_else(|| type_error("pm.test callback must be a function"))?;
 
         match callback.call(&JsValue::undefined(), &[], context) {
-            Ok(_) => {
+            Ok(result) => {
+                let failure = if result.is_promise() {
+                    Some("pm.test callback must be synchronous".to_owned())
+                } else {
+                    None
+                };
                 HostState::with_mut(host, |host, _, _| {
                     host.push_test(TestResult {
                         name,
-                        passed: true,
-                        error: None,
+                        passed: failure.is_none(),
+                        error: failure,
                     });
                 });
                 Ok(JsValue::undefined())

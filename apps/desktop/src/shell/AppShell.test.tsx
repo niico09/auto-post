@@ -4,6 +4,7 @@ import { App } from '../App'
 import { PreferencesProvider } from '../preferences/PreferencesContext'
 import type { WorkspaceGateway } from '../workspace/gateway'
 import type { ServiceSummary } from '../workspace/types'
+import { MethodBadge } from './identity'
 
 function service(name: string, problems = 0): ServiceSummary {
   return {
@@ -223,5 +224,12 @@ describe('AppShell', () => {
     await user.click(screen.getByRole('button', { name: /^Valid/ }))
 
     expect(await screen.findByRole('button', { name: /^1 problem/ })).toBeInTheDocument()
+  })
+
+  it('gives OPTIONS requests their own method badge class', () => {
+    render(<MethodBadge method="OPTIONS" />)
+
+    const badge = screen.getByText('OPTIONS')
+    expect(badge).toHaveClass('m', 'm-options')
   })
 })

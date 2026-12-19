@@ -13,6 +13,7 @@ export function ServiceAvatar({ name, size }: { name: string; size?: 'xs' | 'lg'
 
 const METHOD_CLASS: Record<string, string> = {
   GET: 'm-get', POST: 'm-post', PUT: 'm-put', PATCH: 'm-patch', DELETE: 'm-delete', HEAD: 'm-head',
+  OPTIONS: 'm-options',
 }
 
 /** HTTP method badge with its text label; `null` method renders as an unknown request. */

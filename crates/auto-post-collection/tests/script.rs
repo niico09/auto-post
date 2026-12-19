@@ -212,6 +212,26 @@ fn pm_test_records_passes_and_thrown_messages() {
 }
 
 #[test]
+fn async_pm_test_callbacks_fail_instead_of_passing() {
+    let (outcome, _, _) = run_pre(
+        r#"
+        pm.test("async assertion", async () => { pm.expect(1).to.equal(2); });
+        pm.test("promise chain", () => Promise.resolve().then(() => { pm.expect(1).to.equal(2); }));
+        "#,
+    );
+
+    assert_eq!(outcome.tests.len(), 2);
+    for test in &outcome.tests {
+        assert!(!test.passed, "{}", test.name);
+        assert!(test
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("must be synchronous"));
+    }
+}
+
+#[test]
 fn expect_supports_every_assertion_chain_and_flag() {
     let (outcome, _, _) = run_pre(
         r#"

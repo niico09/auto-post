@@ -30,7 +30,7 @@
 }
 [data-density=compact]{--ctl:26px;--pad:12px;--gap:10px;--fs:13px}
 .ok{--h:150}.err{--h:22}.warn{--h:80}.info{--h:245}
-.m-get{--h:150}.m-post{--h:75}.m-put{--h:245}.m-patch{--h:300}.m-delete{--h:22}.m-head{--h:200}.m-flow{--h:285}
+.m-get{--h:150}.m-post{--h:75}.m-put{--h:245}.m-patch{--h:300}.m-delete{--h:22}.m-head{--h:200}.m-options{--h:175}.m-flow{--h:285}
 .ref-globals{--h:75}.ref-inputs{--h:300}.ref-locals{--h:200}.ref-steps{--h:160}.ref-bad{--h:22}
 .tone,.pill.ok,.pill.err,.pill.warn,.pill.info,.m,.ref{color:oklch(var(--ink-l) var(--ink-c) var(--h));background:oklch(70% .15 var(--h)/var(--tint-a))}
 /* ---------- base ---------- */

@@ -1,16 +1,30 @@
-import type { FileRef, RequestEntry, ServiceSummary, WorkflowEntry } from './types'
+import type {
+  FileRef,
+  Problem,
+  RequestEntry,
+  ServiceSummary,
+  WorkflowEntry,
+  WorkspaceInfo,
+  WorkspaceSummary,
+} from './types'
+
+export type WorkspaceView = 'files' | 'problems'
 
 /** UI state of the open workspace: services, sidebar layout and editor tabs. */
 export interface WorkspaceState {
+  readonly workspace: WorkspaceInfo | null
   readonly services: readonly ServiceSummary[]
   readonly pinned: readonly string[]
   readonly collapsed: readonly string[]
   readonly focused: string | null
   readonly tabs: readonly FileRef[]
   readonly activeTab: string | null
+  readonly view: WorkspaceView
 }
 
 export type WorkspaceAction =
+  | { type: 'workspaceOpened'; summary: WorkspaceSummary }
+  | { type: 'workspaceCleared' }
   | { type: 'serviceOpened'; service: ServiceSummary }
   | { type: 'serviceClosed'; dir: string }
   | { type: 'serviceFocused'; dir: string }
@@ -20,14 +34,46 @@ export type WorkspaceAction =
   | { type: 'fileOpened'; ref: FileRef }
   | { type: 'tabActivated'; key: string }
   | { type: 'tabClosed'; key: string }
+  | { type: 'viewChanged'; view: WorkspaceView }
 
 export const emptyWorkspace: WorkspaceState = {
+  workspace: null,
   services: [],
   pinned: [],
   collapsed: [],
   focused: null,
   tabs: [],
   activeTab: null,
+  view: 'files',
+}
+
+/** Maps an `open_workspace` response into UI state: metadata plus services with their problems. */
+export function mapWorkspace(summary: WorkspaceSummary): {
+  workspace: WorkspaceInfo
+  services: ServiceSummary[]
+} {
+  const problemsByServiceMap = new Map<string, Problem[]>()
+  for (const problem of summary.problems) {
+    const list = problemsByServiceMap.get(problem.service) ?? []
+    list.push({
+      message: problem.message,
+      file: null,
+      workflow: problem.workflow,
+      step: problem.step,
+    })
+    problemsByServiceMap.set(problem.service, list)
+  }
+  return {
+    workspace: {
+      path: summary.path,
+      environments: summary.environments,
+      defaultEnvironment: summary.defaultEnvironment,
+    },
+    services: summary.services.map((service) => ({
+      ...service,
+      problems: problemsByServiceMap.get(service.name) ?? [],
+    })),
+  }
 }
 
 export function tabKey(ref: FileRef): string {
@@ -39,6 +85,25 @@ const toggle = (list: readonly string[], item: string) =>
 
 export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
   switch (action.type) {
+    case 'workspaceOpened': {
+      const { workspace, services } = mapWorkspace(action.summary)
+      const dirs = new Set(services.map((s) => s.dir))
+      const tabs = state.tabs.filter((t) => dirs.has(t.serviceDir))
+      const activeStillOpen = tabs.some((t) => tabKey(t) === state.activeTab)
+      const last = tabs[tabs.length - 1]
+      return {
+        ...state,
+        workspace,
+        services,
+        pinned: state.pinned.filter((d) => dirs.has(d)),
+        collapsed: state.collapsed.filter((d) => dirs.has(d)),
+        focused: state.focused && dirs.has(state.focused) ? state.focused : null,
+        tabs,
+        activeTab: activeStillOpen ? state.activeTab : last ? tabKey(last) : null,
+      }
+    }
+    case 'workspaceCleared':
+      return state.workspace === null ? state : { ...state, workspace: null }
     case 'serviceOpened': {
       const exists = state.services.some((s) => s.dir === action.service.dir)
       const services = exists
@@ -75,10 +140,17 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
     case 'fileOpened': {
       const key = tabKey(action.ref)
       const open = state.tabs.some((t) => tabKey(t) === key)
-      return { ...state, tabs: open ? state.tabs : [...state.tabs, action.ref], activeTab: key }
+      return {
+        ...state,
+        tabs: open ? state.tabs : [...state.tabs, action.ref],
+        activeTab: key,
+        view: 'files',
+      }
     }
     case 'tabActivated':
-      return { ...state, activeTab: action.key }
+      return { ...state, activeTab: action.key, view: 'files' }
+    case 'viewChanged':
+      return { ...state, view: action.view }
     case 'tabClosed': {
       const index = state.tabs.findIndex((t) => tabKey(t) === action.key)
       if (index < 0) return state
@@ -123,8 +195,9 @@ export function initials(name: string): string {
 
 const SERVICE_HUES = [50, 245, 160, 300, 200, 80, 22, 120] as const
 
-/** Stable hue per service name, so a service keeps its color across sessions. */
-export function serviceHue(name: string): number {
+/** Workspace hue when known, else a stable hue derived from the service name. */
+export function serviceHue(name: string, hue?: number): number {
+  if (hue !== undefined) return hue
   let hash = 0
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
   return SERVICE_HUES[hash % SERVICE_HUES.length]
@@ -147,6 +220,23 @@ export function resolveFile(services: readonly ServiceSummary[], ref: FileRef): 
 /** Total validation problems across every open service. */
 export function totalProblems(services: readonly ServiceSummary[]): number {
   return services.reduce((n, s) => n + s.problems.length, 0)
+}
+
+export interface ServiceProblems {
+  readonly service: ServiceSummary
+  readonly problems: readonly Problem[]
+}
+
+/** Problems grouped by owning service; every service is listed, even clean ones. */
+export function problemsByService(services: readonly ServiceSummary[]): ServiceProblems[] {
+  return services.map((service) => ({ service, problems: service.problems }))
+}
+
+/** The workflow file a problem points at, when it names one that exists. */
+export function problemTarget(service: ServiceSummary, problem: Problem): FileRef | null {
+  if (!problem.workflow) return null
+  const workflow = service.workflows.find((w) => w.name === problem.workflow)
+  return workflow ? { serviceDir: service.dir, file: workflow.file } : null
 }
 
 /** The file the active tab points at; `null` when there is no active tab or it is gone. */

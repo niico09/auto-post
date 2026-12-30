@@ -1,13 +1,13 @@
 //! Black-box tests of `auto-post collection run/export` (local TCP server, no
 //! external network).
 
-use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::thread;
 
 use serde_json::Value;
+
+mod common;
 
 fn example_collection() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -19,60 +19,6 @@ fn auto_post(args: &[&str]) -> Output {
         .args(args)
         .output()
         .expect("binary runs")
-}
-
-fn read_http_request(stream: &mut std::net::TcpStream) -> String {
-    let mut buffer = Vec::new();
-    let mut chunk = [0u8; 1024];
-    loop {
-        let n = stream.read(&mut chunk).unwrap();
-        if n == 0 {
-            break;
-        }
-        buffer.extend_from_slice(&chunk[..n]);
-        let text = String::from_utf8_lossy(&buffer).into_owned();
-        if let Some(head_end) = text.find("\r\n\r\n") {
-            let length = text[..head_end]
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    name.eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().ok())
-                        .flatten()
-                })
-                .unwrap_or(0);
-            if buffer.len() >= head_end + 4 + length {
-                break;
-            }
-        }
-    }
-    String::from_utf8_lossy(&buffer).into_owned()
-}
-
-/// Local server answering `count` HTTP/1.1 requests with `body`, closing each
-/// connection so every request opens a fresh one.
-fn serve(
-    count: usize,
-    status: u16,
-    body: &'static str,
-) -> (String, thread::JoinHandle<Vec<String>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let handle = thread::spawn(move || {
-        let mut received = Vec::new();
-        for _ in 0..count {
-            let (mut stream, _) = listener.accept().unwrap();
-            received.push(read_http_request(&mut stream));
-            let response = format!(
-                "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.write_all(response.as_bytes()).unwrap();
-            stream.flush().unwrap();
-        }
-        received
-    });
-    (format!("http://{addr}"), handle)
 }
 
 #[test]
@@ -128,7 +74,7 @@ fn export_reports_invalid_collections_with_exit_code_1() {
 
 #[test]
 fn run_reports_tests_variables_and_redacts_secrets_end_to_end() {
-    let (base_url, server) = serve(2, 200, r#"{"token":"abc","name":"demo"}"#);
+    let (base_url, server) = common::serve(2, 200, r#"{"token":"abc","name":"demo"}"#);
     let dir = tempfile::tempdir().unwrap();
     let collection = dir.path().join("collection.json");
     std::fs::write(
@@ -338,7 +284,7 @@ fn run_rejects_unknown_selection_and_broken_environment_with_exit_code_1() {
 
 #[test]
 fn run_redacts_percent_encoded_secret_in_apikey_query() {
-    let (base_url, server) = serve(1, 200, r#"{"ok":true}"#);
+    let (base_url, server) = common::serve(1, 200, r#"{"ok":true}"#);
     let dir = tempfile::tempdir().unwrap();
     let collection = dir.path().join("collection.json");
     std::fs::write(
@@ -414,7 +360,7 @@ fn run_redacts_percent_encoded_secret_in_apikey_query() {
 
 #[test]
 fn globals_and_folder_flags_apply_to_the_run() {
-    let (base_url, server) = serve(1, 200, r#"{"ok":true}"#);
+    let (base_url, server) = common::serve(1, 200, r#"{"ok":true}"#);
     let dir = tempfile::tempdir().unwrap();
     let collection = dir.path().join("collection.json");
     std::fs::write(
@@ -518,7 +464,7 @@ fn collection_usage_errors_exit_with_code_2() {
 
 #[test]
 fn var_and_item_selection_flags_apply_to_the_run() {
-    let (base_url, server) = serve(1, 200, r#"{"ok":true}"#);
+    let (base_url, server) = common::serve(1, 200, r#"{"ok":true}"#);
     let dir = tempfile::tempdir().unwrap();
     let collection = dir.path().join("collection.json");
     std::fs::write(

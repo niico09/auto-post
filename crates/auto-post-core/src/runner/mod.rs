@@ -19,8 +19,11 @@ use serde_json::{Map, Value};
 
 use crate::extract::extract;
 use crate::http::{HttpClient, HttpResponse};
-use crate::manifest::{Extractor, Project, RequestDef, Step, StepTarget};
+use crate::manifest::{
+    split_qualified, Extractor, Project, ReferenceError, RequestDef, Step, StepTarget, Workflow,
+};
 use crate::template::{resolve_map, Scopes};
+use crate::workspace::Workspace;
 
 pub use error::RunError;
 use recovery::RecoveryTracker;
@@ -29,9 +32,104 @@ use request::{bind_inputs, build_request};
 type JsonMap = Map<String, Value>;
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Executes workflows of a [`Project`] through an injected [`HttpClient`].
+/// Where a run starts: a single project or a workspace entry service.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Project(&'a Project),
+    Workspace {
+        workspace: &'a Workspace,
+        entry: &'a str,
+    },
+}
+
+/// Reference resolution context of the workflow currently running. In
+/// workspace mode the current service is always known, so no `Option` is
+/// threaded through every call.
+#[derive(Clone, Copy)]
+enum Resolver<'a> {
+    Project(&'a Project),
+    Workspace {
+        workspace: &'a Workspace,
+        current: &'a str,
+    },
+}
+
+impl<'a> Resolver<'a> {
+    /// Resolves a workflow reference, returning the resolver for the callee's
+    /// body, the qualified reference used in error context and the workflow.
+    fn find_workflow(
+        self,
+        reference: &str,
+    ) -> Result<(Resolver<'a>, String, &'a Workflow), RunError> {
+        match self {
+            Resolver::Project(project) => {
+                let workflow = project
+                    .workflow(reference)
+                    .ok_or_else(|| RunError::UnknownWorkflow(reference.to_owned()))?;
+                Ok((self, reference.to_owned(), workflow))
+            }
+            Resolver::Workspace { workspace, current } => {
+                let (target, name) = workspace.resolve_service(current, reference)?;
+                let qualified = qualified_reference(current, reference);
+                let workflow = target.project().workflow(name).ok_or_else(|| {
+                    ReferenceError::UnknownServiceWorkflow {
+                        service: target.name().to_owned(),
+                        name: name.to_owned(),
+                    }
+                })?;
+                let callee = Resolver::Workspace {
+                    workspace,
+                    current: target.name(),
+                };
+                Ok((callee, qualified, workflow))
+            }
+        }
+    }
+
+    fn find_request(self, reference: &str) -> Result<(String, &'a RequestDef), RunError> {
+        match self {
+            Resolver::Project(project) => {
+                let def = project
+                    .request(reference)
+                    .ok_or_else(|| RunError::UnknownRequest(reference.to_owned()))?;
+                Ok((reference.to_owned(), def))
+            }
+            Resolver::Workspace { workspace, current } => {
+                let (target, name) = workspace.resolve_service(current, reference)?;
+                let qualified = qualified_reference(current, reference);
+                let def = target.project().request(name).ok_or_else(|| {
+                    ReferenceError::UnknownServiceRequest {
+                        service: target.name().to_owned(),
+                        name: name.to_owned(),
+                    }
+                })?;
+                Ok((qualified, def))
+            }
+        }
+    }
+
+    /// The reference as reported in error context: qualified with the current
+    /// service in workspace mode, unchanged in a single project.
+    fn qualify(self, reference: &str) -> String {
+        match self {
+            Resolver::Project(_) => reference.to_owned(),
+            Resolver::Workspace { current, .. } => qualified_reference(current, reference),
+        }
+    }
+}
+
+/// `reference` qualified with `current` when it is unqualified; a reference
+/// that already names a service stays as written.
+fn qualified_reference(current: &str, reference: &str) -> String {
+    match split_qualified(reference) {
+        Some(_) => reference.to_owned(),
+        None => format!("{current}:{reference}"),
+    }
+}
+
+/// Executes workflows through an injected [`HttpClient`].
 pub struct Runner<'a> {
-    project: &'a Project,
+    source: Source<'a>,
     http: &'a dyn HttpClient,
 }
 
@@ -54,7 +152,26 @@ impl WorkflowRun {
 
 impl<'a> Runner<'a> {
     pub fn new(project: &'a Project, http: &'a dyn HttpClient) -> Self {
-        Self { project, http }
+        Self {
+            source: Source::Project(project),
+            http,
+        }
+    }
+
+    /// Runs within a workspace, starting in `service`; bare names stay in the
+    /// service that owns the running workflow, `service:name` crosses services.
+    pub fn new_workspace(
+        workspace: &'a Workspace,
+        service: &'a str,
+        http: &'a dyn HttpClient,
+    ) -> Self {
+        Self {
+            source: Source::Workspace {
+                workspace,
+                entry: service,
+            },
+            http,
+        }
     }
 
     /// Runs `workflow` with the given inputs. `globals` are read and may be
@@ -66,21 +183,43 @@ impl<'a> Runner<'a> {
         inputs: JsonMap,
         globals: &mut JsonMap,
     ) -> Result<JsonMap, RunError> {
-        self.run_workflow(workflow, inputs, globals).await
+        let resolver = self.entry_resolver(workflow)?;
+        let mut active = Vec::new();
+        self.run_workflow(resolver, workflow, inputs, globals, &mut active)
+            .await
+    }
+
+    /// Resolves the entry service of a workspace once, before any workflow
+    /// runs.
+    fn entry_resolver(&self, workflow: &str) -> Result<Resolver<'a>, RunError> {
+        match self.source {
+            Source::Project(project) => Ok(Resolver::Project(project)),
+            Source::Workspace { workspace, entry } => {
+                let service = workspace.enabled_service(entry, workflow)?;
+                Ok(Resolver::Workspace {
+                    workspace,
+                    current: service.name(),
+                })
+            }
+        }
     }
 
     fn run_workflow<'s>(
         &'s self,
-        name: &'s str,
+        resolver: Resolver<'s>,
+        reference: &'s str,
         provided: JsonMap,
         globals: &'s mut JsonMap,
+        active: &'s mut Vec<String>,
     ) -> BoxFuture<'s, Result<JsonMap, RunError>> {
         Box::pin(async move {
-            let workflow = self
-                .project
-                .workflow(name)
-                .ok_or_else(|| RunError::UnknownWorkflow(name.to_owned()))?;
-            let inputs = bind_inputs(name, &workflow.inputs, provided)?;
+            let (callee, qualified, workflow) = resolver.find_workflow(reference)?;
+            if let Some(position) = active.iter().position(|entry| *entry == qualified) {
+                let mut cycle = active[position..].to_vec();
+                cycle.push(qualified);
+                return Err(RunError::WorkflowCycle { cycle });
+            }
+            let inputs = bind_inputs(&qualified, &workflow.inputs, provided)?;
             let locals = resolve_map(
                 &workflow.locals,
                 &Scopes::new()
@@ -92,30 +231,47 @@ impl<'a> Runner<'a> {
                 locals,
                 steps: Map::new(),
             };
+            active.push(qualified.clone());
+            let mut steps_result: Result<(), RunError> = Ok(());
             for step in &workflow.steps {
-                self.execute_step(&mut run, step, globals)
+                match self
+                    .execute_step(callee, &mut run, step, globals, active)
                     .await
-                    .map_err(|source| RunError::InStep {
-                        workflow: name.to_owned(),
-                        step: step.id.clone(),
-                        source: Box::new(source),
-                    })?;
+                {
+                    Ok(()) => {}
+                    Err(source) => {
+                        steps_result = Err(RunError::InStep {
+                            workflow: qualified.clone(),
+                            step: step.id.clone(),
+                            source: Box::new(source),
+                        });
+                        break;
+                    }
+                }
             }
+            active.pop();
+            steps_result?;
             Ok(resolve_map(&workflow.outputs, &run.scopes(globals))?)
         })
     }
 
-    async fn execute_step(
-        &self,
-        run: &mut WorkflowRun,
-        step: &Step,
-        globals: &mut JsonMap,
+    async fn execute_step<'s>(
+        &'s self,
+        resolver: Resolver<'s>,
+        run: &'s mut WorkflowRun,
+        step: &'s Step,
+        globals: &'s mut JsonMap,
+        active: &'s mut Vec<String>,
     ) -> Result<(), RunError> {
         let outputs = match &step.target {
-            StepTarget::Request(name) => self.run_request_step(run, step, name, globals).await?,
-            StepTarget::Workflow(name) => {
+            StepTarget::Request(reference) => {
+                self.run_request_step(resolver, run, step, reference, globals, active)
+                    .await?
+            }
+            StepTarget::Workflow(reference) => {
                 let with = resolve_map(&step.with, &run.scopes(globals))?;
-                self.run_workflow(name, with, globals).await?
+                self.run_workflow(resolver, reference, with, &mut *globals, &mut *active)
+                    .await?
             }
         };
         run.steps.insert(step.id.clone(), Value::Object(outputs));
@@ -124,41 +280,47 @@ impl<'a> Runner<'a> {
         Ok(())
     }
 
-    async fn run_request_step(
-        &self,
-        run: &WorkflowRun,
-        step: &Step,
-        request_name: &str,
-        globals: &mut JsonMap,
+    async fn run_request_step<'s>(
+        &'s self,
+        resolver: Resolver<'s>,
+        run: &'s WorkflowRun,
+        step: &'s Step,
+        reference: &'s str,
+        globals: &'s mut JsonMap,
+        active: &'s mut Vec<String>,
     ) -> Result<JsonMap, RunError> {
-        let def = self
-            .project
-            .request(request_name)
-            .ok_or_else(|| RunError::UnknownRequest(request_name.to_owned()))?;
+        let (qualified, def) = resolver.find_request(reference)?;
         let mut recovery = RecoveryTracker::default();
         loop {
             // Bindings are re-resolved on every attempt so a retry sees
             // globals changed by recovery.
             let with = resolve_map(&step.with, &run.scopes(globals))?;
-            let inputs = bind_inputs(request_name, &def.inputs, with)?;
+            let inputs = bind_inputs(&qualified, &def.inputs, with)?;
             let response = self.http.send(build_request(def, &inputs)?).await?;
             let status = response.status();
 
             if let Some(policy) = step.on_status.get(&status) {
-                recovery.register(request_name, status, policy)?;
+                recovery.register(&qualified, status, policy)?;
+                let recovery_workflow = resolver.qualify(&policy.run);
                 // `then: retry` is the only action: loop to re-run this step.
-                self.run_workflow(&policy.run, Map::new(), globals)
-                    .await
-                    .map_err(|source| RunError::RecoveryFailed {
-                        run: policy.run.clone(),
-                        status,
-                        source: Box::new(source),
-                    })?;
+                self.run_workflow(
+                    resolver,
+                    &policy.run,
+                    Map::new(),
+                    &mut *globals,
+                    &mut *active,
+                )
+                .await
+                .map_err(|source| RunError::RecoveryFailed {
+                    run: recovery_workflow,
+                    status,
+                    source: Box::new(source),
+                })?;
                 continue;
             }
             if !(200..300).contains(&status) {
                 return Err(RunError::UnexpectedStatus {
-                    request: request_name.to_owned(),
+                    request: qualified,
                     status,
                 });
             }

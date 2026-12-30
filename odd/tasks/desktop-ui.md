@@ -1,7 +1,7 @@
 # Feature: desktop-ui (auto-post)
 
 Desktop app for auto-post built from the approved OpenDesign prototype (v3, multi-service workspace).
-Branch `feat/desktop-ui`, worktree `~/.herdr/worktrees/auto-post/desktop-ui`. Delivery: ask-on-risk. Runners: `cargo test` (Rust), `pnpm test` (vitest, frontend).
+Branch `feat/desktop-ui-part17` (fast-forwarded to `6ac41f9`), worktree `~/.herdr/worktrees/auto-post/desktop-ui`. Delivery: ask-on-risk. Runners: `cargo test` (Rust), `pnpm test` (vitest, frontend).
 
 ## Specs
 
@@ -34,7 +34,32 @@ User (verbatim): "Si tengo varios microservicios, deberia tener varios workspace
 entonces tengo que ir cambiando a cada rato de ahi, necesito una forma mas facil e intuitiva".
 Prototype answer: `auto-post.workspace.json` groups services (each an existing auto-post project dir), shared
 globals/environments with per-service overrides, cross-service step references `service:name`.
-Assumption (to confirm before T3): the engine format and resolution rules for workspaces are not designed yet.
+Confirmed design (L7):
+- File `auto-post.workspace.json` at the workspace root, `version: 1` required, unknown keys rejected.
+  `services[]`: `name` unique, `[A-Za-z0-9][A-Za-z0-9_-]*` (no `:`); `path` relative to the workspace file (`..`
+  allowed, absolute rejected) and must contain `requests/` and `workflows/`; `hue` 0-359 (the prototype's `--sh`
+  for avatar, rail dot and map node); `enabled` defaults true (disabled services list but are not targetable).
+  Initials derive from the name. `globals`, `environments`, `defaultEnvironment`, `overrides.<service>.{globals,
+  environments}` (keys must name known services/environments).
+- Precedence for a run's initial globals, low -> high: workspace `globals`; the service's own `globals.json`;
+  `overrides.<service>.globals`; `environments.<env>` (`--env`, else `defaultEnvironment`);
+  `overrides.<service>.environments.<env>`; CLI `--global k=v`. Unknown service, disabled service or unknown
+  env is an error.
+- References `service:name` in step `request`, `workflow` and `on_status.<code>.run`; split on the first `:`;
+  unqualified = current service; self-qualified allowed; `with` values stay templates. Exact messages:
+  `unknown service "auth" in reference "auth:login"`; `service "auth" is disabled (reference "auth:login")`;
+  `unknown request "login" in service "auth"`; `unknown workflow "login" in service "auth"`.
+- Broken refs are problems, not load failures: `Workspace::validate()` returns structured problems for the
+  desktop, CLI `workspace validate` prints them and exits non-zero, running one fails at that step. Cycle
+  detection covers the workspace call graph, cross-service edges included.
+- Runtime: a run is bound to (workspace, entry service, environment); the globals map seeds from the
+  precedence above for the entry service and is shared mutably by cross-service calls; a target service's
+  `globals.json` is not re-merged mid-run; requests still see only `inputs`.
+- Core: `auto-post-core::workspace` (load, validate, problems, `initial_globals`, target resolution) with
+  `Runner::new(project, http)` unchanged and `Runner::new_workspace(workspace, service, http)` added.
+- CLI: `validate --workspace <file>`; `run <workflow> --workspace <file> --service <name> [--env <name>]`
+  (`--dir` and `--workspace` mutually exclusive; `--env` requires `--workspace`); `--dir` behavior unchanged.
+- Desktop (T3b): `open_workspace(path)` Tauri command returning real engine data; `open_service` stays; no mocks.
 
 ### S6 Screens (from the prototype)
 Request editor (send, response, click-JSON-to-extractor), workflow builder (visual + JSON), run view (timeline,
@@ -44,9 +69,10 @@ service map, first-run.
 ## Tasks
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1, S2, S3 | inline | done, pending commit | — |
-| T2 | S4 (+S3) | inline | done (no env selector / run history yet: no engine data), pending commit | — |
-| T3 | S5 (engine: workspace file + `service:name` refs) | inline | pending — needs design confirmation | — |
+| T1 | S1, S2, S3 | inline | done, verified (L8) | 674a55e, 282d00f, fe2503e, 2940796..ce83155 |
+| T2 | S4 (+S3) | inline | done, verified (L8) (no env selector / run history yet: no engine data) | e8e9abb, 95498b7, 53c27c9, bec173d |
+| T3a | S5 (core workspace + runner `service:name` refs) | inline | in_progress | — |
+| T3b | S5, S4 (Tauri `open_workspace` + desktop wiring) | inline | pending | — |
 | T4 | S6 request editor + send | inline | pending | — |
 | T5 | S6 workflow builder | inline | pending | — |
 | T6 | S6 run view (needs structured run events in core) | inline | pending | — |
@@ -55,6 +81,9 @@ service map, first-run.
 T1: scaffold `apps/desktop` (Vite + React + TS) and `apps/desktop/src-tauri` (Tauri 2), style stack,
 design tokens/theming/preferences, bundled fonts, prototype copied to `design/prototype/`.
 T2: shell components wired to Tauri commands that open a project through `auto-post-core`.
+T3a: `auto-post-core::workspace` (file, validation/problems, precedence, runner cross-service resolution) then CLI
+(`validate --workspace`, `run --workspace/--service/--env`), tests first.
+T3b: Tauri `open_workspace` command + shell wired to real workspace data (rail, sidebar, problems).
 
 ## Log
 - L1 (2026-12-14) user: "ninguna, procede con lo que me recomendaste"
@@ -71,5 +100,28 @@ T2: shell components wired to Tauri commands that open a project through `auto-p
   postman-core work (collection crate, cli/core changes, Cargo.lock, parts of Cargo.toml/README); it was restored to
   the main checkout (herdr diff hash back to 5e0ecc366f646950) and removed from this branch. The earlier claim that
   the root Cargo.lock was stale on main was wrong: those lock changes belong to postman-core.
-- Next: re-run checks in the worktree, then split into reviewable commits under the herdr flow of this worktree;
-  T3 needs workspace-format design confirmation.
+- L6 (2026-12-19) Reconcile: `feat/desktop-ui-part17` (ce83155) was already an ancestor of
+  `fix/postman-core-review-fixes` (6ac41f9), so the T1/T2 commits and all design-doc commits were already in the
+  main line; nothing to rebase or merge, the worktree was only behind. User decision: keep working in the herdr
+  worktree — `git merge --ff-only 6ac41f9` on `feat/desktop-ui-part17`. Commit evidence: T1 = 674a55e (Vite
+  scaffold + preferences), 282d00f (design tokens, identity, service rail), fe2503e (Tauri 2 backend), 2940796..ce83155
+  (prototype v1/v2/v3 copied to `design/prototype/`). T2 = e8e9abb (workspace model), 95498b7 (tabs/status bar),
+  53c27c9 (sidebar, palette, top bar), bec173d (shell assembly + integration tests).
+- L7 (2026-12-19) user: "a" — confirmed all of the T3 proposal items (a)-(d): schema, six-level precedence, ref
+  rules (self-qualified allowed, broken refs as problems with hard error on run, workspace-wide cycle detection,
+  shared mutable globals), CLI surface and the T3a/T3b split. S5 rewritten with the confirmed contract; T3 split
+  into T3a (engine) and T3b (desktop).
+- L8 (2026-12-30) T1/T2 closure verified on the delivered state (clean checkout at `6ac41f9`):
+  root `cargo fmt --all --check` ok, `cargo clippy --workspace --all-targets -- -D warnings` ok,
+  `cargo test --workspace` 150 passed; desktop `pnpm test` 34 passed (3 files), `pnpm build` ok, `pnpm lint`
+  (oxlint) 2 warnings `react(only-export-components)` in `PreferencesContext.tsx` and `WorkspaceContext.tsx`
+  (HMR only); src-tauri `cargo fmt --check` ok, `cargo clippy --all-targets -- -D warnings` ok, `cargo test`
+  4 passed. App launched with `pnpm tauri dev`: compiled `target/debug/auto-post-desktop` and rendered the
+  first-run shell (service rail, sidebar Workspace / 0 Services, "Every service, one workspace." card, top bar
+  with search + Validate, status bar Ready); stopped after the check. S3 contrast measured on both themes:
+  every text pair >= 4.5:1 and the focus ring >= 3:1 (min 5.51 focus/surface-2 light, 5.54 on-accent/accent-lo,
+  5.64 muted/surface-3 light).
+- Next: T3a — core workspace module + runner cross-service refs (tests first), then CLI; T3b next.
+  Commit of this evidence is still gated: `herdr-flow gate auto-post@desktop-ui` returns 4 (diff
+  31e8bbfecdd534dd) because the flow has no live gate agents since 14/12 and the tree also holds the uncommitted
+  T3a work.

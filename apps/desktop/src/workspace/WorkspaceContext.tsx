@@ -4,15 +4,20 @@ import type { WorkspaceGateway } from './gateway'
 import { emptyWorkspace, workspaceReducer, type WorkspaceAction, type WorkspaceState } from './workspace'
 
 const STORAGE_KEY = 'auto-post.services'
+const WORKSPACE_KEY = 'auto-post.workspace'
 
 interface WorkspaceApi {
   readonly state: WorkspaceState
   dispatch(action: WorkspaceAction): void
   /** Opens (or refreshes) the service at `dir`; returns false and notifies on failure. */
   openService(dir: string): Promise<boolean>
+  /** Opens (or refreshes) the workspace file at `path`; returns false and notifies on failure. */
+  openWorkspace(path: string): Promise<boolean>
   /** Lets the user pick a folder and opens it as a service. */
   addServiceFolder(): Promise<void>
-  /** Re-reads every open service from disk. */
+  /** Lets the user pick an `auto-post.workspace.json` file and opens it. */
+  openWorkspaceFile(): Promise<void>
+  /** Re-reads the workspace or every open service from disk. */
   revalidate(): Promise<void>
 }
 
@@ -27,6 +32,11 @@ function storedDirs(): string[] {
   }
 }
 
+function storedWorkspacePath(): string | null {
+  const value = localStorage.getItem(WORKSPACE_KEY)
+  return value && value.length > 0 ? value : null
+}
+
 export function WorkspaceProvider({ gateway, children }: { gateway: WorkspaceGateway; children: ReactNode }) {
   const [state, dispatch] = useReducer(workspaceReducer, emptyWorkspace)
   const [hydrated, setHydrated] = useState(false)
@@ -35,10 +45,26 @@ export function WorkspaceProvider({ gateway, children }: { gateway: WorkspaceGat
   const openService = useCallback(
     async (dir: string) => {
       try {
-        dispatch({ type: 'serviceOpened', service: await gateway.openService(dir) })
+        const service = await gateway.openService(dir)
+        dispatch({ type: 'workspaceCleared' })
+        dispatch({ type: 'serviceOpened', service })
         return true
       } catch (err) {
         toast.error('Could not open service', { description: String(err) })
+        return false
+      }
+    },
+    [gateway],
+  )
+
+  const openWorkspace = useCallback(
+    async (path: string) => {
+      try {
+        const summary = await gateway.openWorkspace(path)
+        dispatch({ type: 'workspaceOpened', summary })
+        return true
+      } catch (err) {
+        toast.error('Could not open workspace', { description: String(err) })
         return false
       }
     },
@@ -54,22 +80,43 @@ export function WorkspaceProvider({ gateway, children }: { gateway: WorkspaceGat
     }
   }, [gateway, openService])
 
+  const openWorkspaceFile = useCallback(async () => {
+    try {
+      const path = await gateway.pickWorkspaceFile()
+      if (path && (await openWorkspace(path))) toast.success('Workspace opened', { description: path })
+    } catch (err) {
+      toast.error('Could not pick a workspace file', { description: String(err) })
+    }
+  }, [gateway, openWorkspace])
+
   const revalidate = useCallback(async () => {
+    if (state.workspace) {
+      await openWorkspace(state.workspace.path)
+      return
+    }
     await Promise.all(state.services.map((s) => openService(s.dir)))
-  }, [openService, state.services])
+  }, [openService, openWorkspace, state.workspace, state.services])
 
   useEffect(() => {
     let cancelled = false
+    const workspacePath = storedWorkspacePath()
     const dirs = storedDirs()
-    void Promise.all(dirs.map((dir) => openService(dir))).then((opened) => {
+    void (async () => {
+      if (workspacePath && (await openWorkspace(workspacePath))) {
+        if (cancelled) return
+        failedDirs.current = []
+        setHydrated(true)
+        return
+      }
+      const opened = await Promise.all(dirs.map((dir) => openService(dir)))
       if (cancelled) return
       failedDirs.current = dirs.filter((_, i) => !opened[i])
       setHydrated(true)
-    })
+    })()
     return () => {
       cancelled = true
     }
-  }, [openService])
+  }, [openService, openWorkspace])
 
   useEffect(() => {
     if (!hydrated) return
@@ -78,9 +125,15 @@ export function WorkspaceProvider({ gateway, children }: { gateway: WorkspaceGat
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...retained, ...open]))
   }, [hydrated, state.services])
 
+  useEffect(() => {
+    if (!hydrated) return
+    if (state.workspace) localStorage.setItem(WORKSPACE_KEY, state.workspace.path)
+    else localStorage.removeItem(WORKSPACE_KEY)
+  }, [hydrated, state.workspace])
+
   const api = useMemo<WorkspaceApi>(
-    () => ({ state, dispatch, openService, addServiceFolder, revalidate }),
-    [state, openService, addServiceFolder, revalidate],
+    () => ({ state, dispatch, openService, openWorkspace, addServiceFolder, openWorkspaceFile, revalidate }),
+    [state, openService, openWorkspace, addServiceFolder, openWorkspaceFile, revalidate],
   )
   return <WorkspaceContext.Provider value={api}>{children}</WorkspaceContext.Provider>
 }

@@ -16,14 +16,22 @@ function service(name: string, problems = 0): ServiceSummary {
   }
 }
 
-function fakeGateway(services: ServiceSummary[]): WorkspaceGateway {
+function fakeGateway(
+  services: ServiceSummary[],
+  overrides: Partial<WorkspaceGateway> = {},
+): WorkspaceGateway {
   return {
     openService: async (dir) => {
       const hit = services.find((s) => s.dir === dir)
       if (!hit) throw new Error(`not a project: ${dir}`)
       return hit
     },
+    openWorkspace: async (path) => {
+      throw new Error(`not a workspace: ${path}`)
+    },
     pickServiceFolder: async () => null,
+    pickWorkspaceFile: async () => null,
+    ...overrides,
   }
 }
 
@@ -113,13 +121,12 @@ describe('AppShell', () => {
 
   it('keeps every stored directory when one service fails to reopen', async () => {
     localStorage.setItem('auto-post.services', JSON.stringify(['/ws/auth', '/ws/orders']))
-    const gateway: WorkspaceGateway = {
+    const gateway = fakeGateway([], {
       openService: async (dir) => {
         if (dir === '/ws/auth') throw new Error('folder gone')
         return service('orders')
       },
-      pickServiceFolder: async () => null,
-    }
+    })
     render(<App gateway={gateway} />)
 
     expect(await screen.findByText('Could not open service')).toBeInTheDocument()
@@ -131,14 +138,11 @@ describe('AppShell', () => {
 
   it('reports a picker failure instead of leaving an unhandled rejection', async () => {
     const user = userEvent.setup()
-    const gateway: WorkspaceGateway = {
-      openService: async () => {
-        throw new Error('unused')
-      },
+    const gateway = fakeGateway([], {
       pickServiceFolder: async () => {
         throw new Error('dialog crashed')
       },
-    }
+    })
     render(<App gateway={gateway} />)
 
     await user.click(screen.getAllByRole('button', { name: 'Add service folder' })[0])
@@ -207,13 +211,12 @@ describe('AppShell', () => {
     const user = userEvent.setup()
     let problems = 0
     const auth = service('auth')
-    const gateway: WorkspaceGateway = {
+    const gateway = fakeGateway([], {
       openService: async () => ({
         ...auth,
         problems: Array.from({ length: problems }, (_, i) => ({ message: `p${i}`, file: null })),
       }),
-      pickServiceFolder: async () => null,
-    }
+    })
     localStorage.setItem('auto-post.services', JSON.stringify([auth.dir]))
     render(<App gateway={gateway} />)
     await screen.findByRole('button', { name: 'Switch to auth' })

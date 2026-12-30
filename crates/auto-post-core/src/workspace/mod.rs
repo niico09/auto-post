@@ -161,12 +161,67 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn services(&self) -> impl Iterator<Item = &Service> {
         self.services.values()
     }
 
     pub fn service(&self, name: &str) -> Option<&Service> {
         self.services.get(name)
+    }
+
+    pub fn environments(&self) -> impl Iterator<Item = &str> {
+        self.environments.keys().map(String::as_str)
+    }
+
+    pub fn default_environment(&self) -> Option<&str> {
+        self.default_environment.as_deref()
+    }
+
+    /// Broken cross-service references, workflow cycles across services and
+    /// similar inconsistencies. They do not block loading.
+    pub fn problems(&self) -> &[WorkspaceProblem] {
+        &self.problems
+    }
+
+    /// Seeds the globals of a run of `service`, layering (low -> high):
+    /// workspace `globals`, the service's `globals.json`,
+    /// `overrides.<service>.globals`, the selected environment (`env`, else
+    /// `defaultEnvironment`), `overrides.<service>.environments.<env>`.
+    pub fn initial_globals(
+        &self,
+        service: &str,
+        env: Option<&str>,
+    ) -> Result<Map<String, Value>, WorkspaceError> {
+        let target = self
+            .enabled_service(service, service)
+            .map_err(|error| match error {
+                ReferenceError::DisabledService { service, .. } => {
+                    WorkspaceError::DisabledService { service }
+                }
+                _ => WorkspaceError::UnknownService {
+                    service: service.to_owned(),
+                },
+            })?;
+        let mut globals = self.globals.clone();
+        globals.extend(target.project.initial_globals());
+        globals.extend(target.overrides.globals.clone());
+        if let Some(name) = env.or(self.default_environment.as_deref()) {
+            let values =
+                self.environments
+                    .get(name)
+                    .ok_or_else(|| WorkspaceError::UnknownEnvironment {
+                        env: name.to_owned(),
+                    })?;
+            globals.extend(values.clone());
+            if let Some(values) = target.overrides.environments.get(name) {
+                globals.extend(values.clone());
+            }
+        }
+        Ok(globals)
     }
 
     /// Looks up an enabled service by name, naming `reference` in the error.

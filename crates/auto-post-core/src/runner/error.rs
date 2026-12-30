@@ -4,6 +4,7 @@ use thiserror::Error;
 
 use crate::extract::ExtractError;
 use crate::http::HttpError;
+use crate::manifest::ReferenceError;
 use crate::template::TemplateError;
 
 #[derive(Debug, Error)]
@@ -12,6 +13,8 @@ pub enum RunError {
     UnknownWorkflow(String),
     #[error("unknown request `{0}`")]
     UnknownRequest(String),
+    #[error(transparent)]
+    Reference(#[from] ReferenceError),
     #[error("missing required input `{input}` for `{owner}`")]
     MissingInput { owner: String, input: String },
     #[error("`{owner}` declares no input `{input}`")]
@@ -44,6 +47,8 @@ pub enum RunError {
         #[source]
         source: Box<RunError>,
     },
+    #[error("workflow cycle detected: {}", .cycle.join(" -> "))]
+    WorkflowCycle { cycle: Vec<String> },
     #[error("workflow `{workflow}`, step `{step}`: {source}")]
     InStep {
         workflow: String,

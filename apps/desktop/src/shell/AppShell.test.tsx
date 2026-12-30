@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { App } from '../App'
 import { PreferencesProvider } from '../preferences/PreferencesContext'
 import type { WorkspaceGateway } from '../workspace/gateway'
-import type { ServiceSummary } from '../workspace/types'
+import type { ServiceSummary, WorkspaceSummary } from '../workspace/types'
 import { MethodBadge } from './identity'
 
 function service(name: string, problems = 0): ServiceSummary {
@@ -32,6 +32,40 @@ function fakeGateway(
     pickServiceFolder: async () => null,
     pickWorkspaceFile: async () => null,
     ...overrides,
+  }
+}
+
+function workspaceSummary(): WorkspaceSummary {
+  return {
+    path: '/ws/auto-post.workspace.json',
+    services: [
+      {
+        name: 'auth',
+        dir: '/ws/auth',
+        hue: 265,
+        enabled: true,
+        requests: [{ name: 'auth_get', file: 'requests/auth_get.json', method: 'GET', url: '/x' }],
+        workflows: [{ name: 'auth_flow', file: 'workflows/auth_flow.json', steps: 3 }],
+      },
+      {
+        name: 'orders',
+        dir: '/ws/orders',
+        hue: 195,
+        enabled: true,
+        requests: [{ name: 'orders_get', file: 'requests/orders_get.json', method: 'GET', url: '/x' }],
+        workflows: [{ name: 'orders_flow', file: 'workflows/orders_flow.json', steps: 3 }],
+      },
+    ],
+    problems: [
+      {
+        service: 'orders',
+        workflow: 'orders_flow',
+        step: 'ghost',
+        message: 'unknown service "billing" in reference "billing:charge"',
+      },
+    ],
+    environments: ['dev', 'prod'],
+    defaultEnvironment: 'dev',
   }
 }
 
@@ -227,6 +261,85 @@ describe('AppShell', () => {
     await user.click(screen.getByRole('button', { name: /^Valid/ }))
 
     expect(await screen.findByRole('button', { name: /^1 problem/ })).toBeInTheDocument()
+  })
+
+  it('loads a stored workspace and uses its hues and problems in rail, sidebar and palette', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('auto-post.workspace', '/ws/auto-post.workspace.json')
+    render(<App gateway={fakeGateway([], { openWorkspace: async () => workspaceSummary() })} />)
+
+    const orders = await screen.findByRole('button', { name: 'Switch to orders, 1 problem' })
+    const auth = screen.getByRole('button', { name: 'Switch to auth' })
+    expect(auth.getAttribute('style')).toContain('--sh: 265')
+    expect(orders.getAttribute('style')).toContain('--sh: 195')
+    const nav = screen.getByRole('navigation', { name: 'Workspace' })
+    expect(within(nav).getByText('2 services · 1 problem')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(localStorage.getItem('auto-post.workspace')).toBe('/ws/auto-post.workspace.json')
+    })
+
+    await user.keyboard('{Control>}k{/Control}')
+    expect(screen.getByRole('option', { name: /orders_get/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Show problems/ })).toBeInTheDocument()
+  })
+
+  it('groups problems by service and jumps to the offending workflow', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('auto-post.workspace', '/ws/auto-post.workspace.json')
+    render(<App gateway={fakeGateway([], { openWorkspace: async () => workspaceSummary() })} />)
+    await screen.findByRole('button', { name: 'Switch to orders, 1 problem' })
+
+    await user.click(screen.getByRole('button', { name: /^Problems/ }))
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Problems' })).toBeInTheDocument()
+    expect(screen.getByText('1 error in 1 of 2 services')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'Validation problems grouped by service' })).toBeInTheDocument()
+    expect(screen.getByText('No problems')).toBeInTheDocument()
+    expect(screen.getByText('unknown service "billing" in reference "billing:charge"')).toBeInTheDocument()
+    expect(screen.getByText('orders / orders_flow / ghost')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Jump to orders:orders_flow step ghost (problem 1)' }))
+
+    expect(screen.getByRole('tab', { name: /orders_flow/ })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { level: 1, name: 'orders_flow' })).toBeInTheDocument()
+  })
+
+  it('Validate with an open workspace reloads it and updates the problems', async () => {
+    const user = userEvent.setup()
+    let broken = true
+    let calls = 0
+    localStorage.setItem('auto-post.workspace', '/ws/auto-post.workspace.json')
+    const gateway = fakeGateway([], {
+      openWorkspace: async () => {
+        calls += 1
+        const base = workspaceSummary()
+        return broken ? base : { ...base, problems: [] }
+      },
+    })
+    render(<App gateway={gateway} />)
+    await screen.findByRole('button', { name: 'Switch to orders, 1 problem' })
+
+    broken = false
+    await user.click(screen.getByRole('button', { name: /^1 problem/ }))
+
+    expect(await screen.findByRole('button', { name: 'Switch to orders' })).toBeInTheDocument()
+    expect(calls).toBe(2)
+    await user.click(screen.getByRole('button', { name: /^Problems/ }))
+    expect(screen.getByText('No problems in 2 services')).toBeInTheDocument()
+  })
+
+  it('opens a workspace file picked from the welcome screen', async () => {
+    const user = userEvent.setup()
+    const gateway = fakeGateway([], {
+      openWorkspace: async () => workspaceSummary(),
+      pickWorkspaceFile: async () => '/ws/auto-post.workspace.json',
+    })
+    render(<App gateway={gateway} />)
+
+    await user.click(screen.getByRole('button', { name: 'Open workspace…' }))
+
+    expect(await screen.findByRole('button', { name: 'Switch to auth' })).toBeInTheDocument()
+    expect(localStorage.getItem('auto-post.workspace')).toBe('/ws/auto-post.workspace.json')
   })
 
   it('gives OPTIONS requests their own method badge class', () => {

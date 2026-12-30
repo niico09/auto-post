@@ -16,7 +16,7 @@ export function FileView({ file }: { file: ResolvedFile }) {
         </span>
         <div>
           <h1 id="file-h" tabIndex={-1} className="mono">{file.entry.name}</h1>
-          <span className="path"><ServiceAvatar name={file.service.name} size="xs" />{file.service.name} / {file.entry.file}</span>
+          <span className="path"><ServiceAvatar name={file.service.name} hue={file.service.hue} size="xs" />{file.service.name} / {file.entry.file}</span>
         </div>
       </div>
       <div className="panel">

@@ -1,4 +1,4 @@
-import { ChevronDown, Crosshair, FolderPlus, Layers, Search, Star, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Crosshair, FolderOpen, FolderPlus, Layers, Search, Star, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { forwardRef, useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
@@ -11,7 +11,7 @@ import { serviceStyle } from './serviceStyle'
 
 /** Workspace navigation: every service at once, as collapsible groups. */
 export const Sidebar = forwardRef<HTMLInputElement>(function Sidebar(_, filterRef) {
-  const { state, dispatch, addServiceFolder } = useWorkspace()
+  const { state, dispatch, addServiceFolder, openWorkspaceFile } = useWorkspace()
   const [query, setQuery] = useState('')
   const services = filterServices(orderedServices(state), query)
   const filtering = query.trim() !== ''
@@ -28,6 +28,24 @@ export const Sidebar = forwardRef<HTMLInputElement>(function Sidebar(_, filterRe
             {problemCount > 0 && ` · ${plural(problemCount, 'problem')}`}
           </small>
         </span>
+      </div>
+
+      <div>
+        <button
+          className="nav-item"
+          aria-current={state.view === 'problems' ? 'page' : undefined}
+          onClick={() => dispatch({ type: 'viewChanged', view: 'problems' })}
+        >
+          <AlertTriangle className="ico" aria-hidden="true" />
+          <span>Problems</span>
+          {problemCount > 0 && (
+            <span className="end">
+              <span className="pill err" aria-label={plural(problemCount, 'problem')}>
+                <X className="ico" aria-hidden="true" />{problemCount}
+              </span>
+            </span>
+          )}
+        </button>
       </div>
 
       <div className="filter">
@@ -59,6 +77,9 @@ export const Sidebar = forwardRef<HTMLInputElement>(function Sidebar(_, filterRe
             >
               <Layers className="ico" />
             </button>
+            <button className="btn btn-xs" aria-label="Open workspace file" title="Open workspace file" onClick={() => void openWorkspaceFile()}>
+              <FolderOpen className="ico" />
+            </button>
             <button className="btn btn-xs" aria-label="Add service folder" title="Add service folder" onClick={addServiceFolder}>
               <FolderPlus className="ico" />
             </button>
@@ -83,7 +104,7 @@ function ServiceGroup({ service, expanded }: { service: ServiceSummary; expanded
   const problems = service.problems.length
 
   return (
-    <div role="listitem" className={cn('svc', focused && 'is-focus')} style={serviceStyle(service.name)}>
+    <div role="listitem" className={cn('svc', focused && 'is-focus')} style={serviceStyle(service.name, service.hue)}>
       <div className="svc-head">
         <button
           className="svc-toggle"
@@ -93,8 +114,9 @@ function ServiceGroup({ service, expanded }: { service: ServiceSummary; expanded
           onClick={() => dispatch({ type: 'collapseToggled', dir: service.dir })}
         >
           <ChevronDown className="ico chev" aria-hidden="true" />
-          <ServiceAvatar name={service.name} size="xs" />
+          <ServiceAvatar name={service.name} hue={service.hue} size="xs" />
           <span className="nm">{service.name}</span>
+          {service.enabled === false && <span className="xs">disabled</span>}
           {problems > 0 && (
             <span className="pill err" style={{ marginLeft: 'auto' }}>
               <X className="ico" aria-hidden="true" />

@@ -6,6 +6,7 @@ import { useWorkspace } from '../workspace/WorkspaceContext'
 import { CommandPalette, type PaletteMode } from './CommandPalette'
 import { EditorTabs } from './EditorTabs'
 import { FileView } from './FileView'
+import { ProblemsView } from './ProblemsView'
 import { ServiceRail } from './ServiceRail'
 import { Sidebar } from './Sidebar'
 import { StatusBar } from './StatusBar'
@@ -54,7 +55,9 @@ export function AppShell() {
         <Sidebar ref={filterRef} />
         <main id="main" tabIndex={-1}>
           <EditorTabs />
-          {state.services.length === 0 ? (
+          {state.view === 'problems' ? (
+            <ProblemsView announce={announce} />
+          ) : state.services.length === 0 ? (
             <Welcome />
           ) : active ? (
             <FileView file={active} />

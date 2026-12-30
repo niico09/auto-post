@@ -1,9 +1,9 @@
-import { FolderPlus } from 'lucide-react'
+import { FolderOpen, FolderPlus } from 'lucide-react'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 
 /** First run: no services yet. */
 export function Welcome() {
-  const { addServiceFolder } = useWorkspace()
+  const { addServiceFolder, openWorkspaceFile } = useWorkspace()
   return (
     <section className="view enter welcome" aria-labelledby="welcome-h">
       <div className="hero">
@@ -15,7 +15,10 @@ export function Welcome() {
             requests and workflows from all of them side by side.
           </p>
           <div className="welcome-cta">
-            <button className="btn btn-primary" onClick={addServiceFolder}>
+            <button className="btn btn-primary" onClick={() => void openWorkspaceFile()}>
+              <FolderOpen className="ico" aria-hidden="true" />Open workspace…
+            </button>
+            <button className="btn" onClick={addServiceFolder}>
               <FolderPlus className="ico" aria-hidden="true" />Add service folder
             </button>
           </div>

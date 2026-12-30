@@ -1,5 +1,6 @@
 //! Loads a project directory: `requests/*.json`, `workflows/*.json` and an
-//! optional `globals.json`. The file stem is the request/workflow name.
+//! optional `globals.json`. The file stem is the request/workflow name; names
+//! must not contain `:` (reserved for cross-service references).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -30,6 +31,11 @@ pub enum ManifestError {
     },
     #[error("`{}` must contain a JSON object", .path.display())]
     GlobalsNotObject { path: PathBuf },
+    #[error(
+        "`{}`: request and workflow names must not contain `:`",
+        .path.display()
+    )]
+    InvalidName { path: PathBuf },
     #[error(transparent)]
     Invalid(#[from] ValidationError),
 }
@@ -38,10 +44,30 @@ pub enum ManifestError {
 ///
 /// `requests/` and `workflows/` must exist; `globals.json` is optional.
 pub fn load_project(dir: &Path) -> Result<Project, ManifestError> {
-    let requests: BTreeMap<String, RequestDef> = load_dir(&dir.join("requests"))?;
-    let workflows: BTreeMap<String, Workflow> = load_dir(&dir.join("workflows"))?;
-    let globals = load_globals(&dir.join("globals.json"))?;
+    let (requests, workflows, globals) = load_parts(dir)?;
     Ok(Project::from_parts(requests, workflows, globals)?)
+}
+
+/// Like [`load_project`], but `service:name` references are accepted and left
+/// for the workspace layer to validate.
+pub fn load_project_with_external_refs(dir: &Path) -> Result<Project, ManifestError> {
+    let (requests, workflows, globals) = load_parts(dir)?;
+    Ok(Project::from_parts_with_external_refs(
+        requests, workflows, globals,
+    )?)
+}
+
+type ProjectParts = (
+    BTreeMap<String, RequestDef>,
+    BTreeMap<String, Workflow>,
+    Map<String, Value>,
+);
+
+fn load_parts(dir: &Path) -> Result<ProjectParts, ManifestError> {
+    let requests = load_dir(&dir.join("requests"))?;
+    let workflows = load_dir(&dir.join("workflows"))?;
+    let globals = load_globals(&dir.join("globals.json"))?;
+    Ok((requests, workflows, globals))
 }
 
 fn load_dir<T: DeserializeOwned>(dir: &Path) -> Result<BTreeMap<String, T>, ManifestError> {
@@ -57,12 +83,17 @@ fn load_dir<T: DeserializeOwned>(dir: &Path) -> Result<BTreeMap<String, T>, Mani
         else {
             continue;
         };
+        let invalid_name = stem.contains(':');
+        if invalid_name {
+            return Err(ManifestError::InvalidName { path });
+        }
+        let name = stem.to_owned();
         let value = read_json(&path)?;
         let parsed = serde_json::from_value(value).map_err(|source| ManifestError::Parse {
             path: path.clone(),
             source,
         })?;
-        loaded.insert(stem.to_owned(), parsed);
+        loaded.insert(name, parsed);
     }
     Ok(loaded)
 }
@@ -123,6 +154,22 @@ mod tests {
         assert!(project.request("ping").is_some());
         assert!(project.workflow("main").is_some());
         assert_eq!(project.initial_globals().get("token"), Some(&json!("abc")));
+    }
+
+    #[test]
+    fn rejects_names_containing_a_colon() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "requests/a:b.json", PING);
+        write(dir.path(), "workflows/main.json", r#"{"steps":[]}"#);
+        let err = load_project(dir.path()).unwrap_err();
+        assert!(matches!(&err, ManifestError::InvalidName { path } if path.ends_with("a:b.json")));
+        assert!(err.to_string().contains("must not contain `:`"), "{err}");
+
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "requests/ping.json", PING);
+        write(dir.path(), "workflows/a:b.json", r#"{"steps":[]}"#);
+        let err = load_project(dir.path()).unwrap_err();
+        assert!(matches!(&err, ManifestError::InvalidName { path } if path.ends_with("a:b.json")));
     }
 
     #[test]

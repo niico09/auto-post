@@ -116,7 +116,8 @@ fn problems_of(dir: &Path) -> Vec<Problem> {
             let file = match &err {
                 ManifestError::Io { path, .. }
                 | ManifestError::Parse { path, .. }
-                | ManifestError::GlobalsNotObject { path } => Some(relative(dir, path)),
+                | ManifestError::GlobalsNotObject { path }
+                | ManifestError::InvalidName { path } => Some(relative(dir, path)),
                 _ => None,
             };
             vec![Problem {

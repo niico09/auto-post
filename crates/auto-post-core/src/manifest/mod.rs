@@ -5,10 +5,10 @@ mod model;
 mod project;
 mod validation;
 
-pub use loader::{load_project, ManifestError};
+pub use loader::{load_project, load_project_with_external_refs, ManifestError};
 pub use model::{
     ExtractSource, Extractor, HttpMethod, InputDef, RecoveryAction, RecoveryPolicy, RequestDef,
     Step, StepShapeError, StepTarget, Workflow,
 };
 pub use project::Project;
-pub use validation::ValidationError;
+pub use validation::{ReferenceError, ValidationError};

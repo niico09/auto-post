@@ -71,7 +71,7 @@ service map, first-run.
 |----|-------|-------|--------|--------|
 | T1 | S1, S2, S3 | inline | done, verified (L8) | 674a55e, 282d00f, fe2503e, 2940796..ce83155 |
 | T2 | S4 (+S3) | inline | done, verified (L8) (no env selector / run history yet: no engine data) | e8e9abb, 95498b7, 53c27c9, bec173d |
-| T3a | S5 (core workspace + runner `service:name` refs) | inline | in_progress | — |
+| T3a | S5 (core workspace + runner `service:name` refs + CLI workspace surface) | inline | done, verified (L9); flow-gated commit pending | — |
 | T3b | S5, S4 (Tauri `open_workspace` + desktop wiring) | inline | pending | — |
 | T4 | S6 request editor + send | inline | pending | — |
 | T5 | S6 workflow builder | inline | pending | — |
@@ -121,7 +121,29 @@ T3b: Tauri `open_workspace` command + shell wired to real workspace data (rail, 
   with search + Validate, status bar Ready); stopped after the check. S3 contrast measured on both themes:
   every text pair >= 4.5:1 and the focus ring >= 3:1 (min 5.51 focus/surface-2 light, 5.54 on-accent/accent-lo,
   5.64 muted/surface-3 light).
-- Next: T3a — core workspace module + runner cross-service refs (tests first), then CLI; T3b next.
-  Commit of this evidence is still gated: `herdr-flow gate auto-post@desktop-ui` returns 4 (diff
-  31e8bbfecdd534dd) because the flow has no live gate agents since 14/12 and the tree also holds the uncommitted
-  T3a work.
+- L9 (2026-12-30) T3a CLI half verified: CLI `validate --workspace <file>` loads the workspace and prints
+  `OK: N service(s), 0 problem(s)` or one structured problem per line (`service[/workflow[/step]]: message`)
+  to stdout and exits 1; `run <workflow> --workspace <file> --service <name> [--env <name>]` loads the
+  workspace, seeds globals with `Workspace::initial_globals` (plus CLI `--global` on top) and runs through
+  `Runner::new_workspace`. `--dir` and `--workspace` are mutually exclusive; `--service` requires
+  `--workspace`, `--workspace` requires `--service`, `--env` requires `--workspace` (usage errors exit 2);
+  `--dir` default and behavior unchanged. README updated with the workspace schema, precedence, reference
+  rules and CLI flags. Tests first: new black-box `crates/auto-post-cli/tests/workspace.rs` failed RED
+  (5/7 failing) before implementation, then 7/7 passed GREEN; 2 args parse tests added. Evidence:
+  `cargo fmt --all --check` ok; `cargo clippy --workspace --all-targets -- -D warnings` ok;
+  `cargo test --workspace` 173 passed / 0 failed (core 64, collection 74, cli 35: 11 unit + 5 cli +
+  9 collection + 3 example_workflow + 7 workspace). No deviation from the task. Commit pending: per L3 /
+  herdr-flow rule, no commit until `herdr-flow gate auto-post@feat/desktop-ui-part23` returns 0; the diff
+  also holds this task document update.
+- L10 (2026-12-30) T3a round 1 review fixes applied: extracted shared HTTP test server helpers
+  (`serve`, `spawn_server`, `TestServer`, `RecordedRequest`, `write_response`) to
+  `crates/auto-post-cli/tests/common/mod.rs` and reused from `tests/collection.rs` and
+  `tests/workspace.rs`; added private `project_dir` helper in `cli/src/commands.rs` for the duplicated
+  `--dir` default; CLI tests now assert exact clean-workspace stdout `OK: 1 service(s), 0 problem(s)\n`
+  with empty stderr, cover `--global` overriding the selected environment and `defaultEnvironment`
+  fallback without `--env`. Evidence: `cargo fmt --all --check` ok;
+  `cargo clippy --workspace --all-targets -- -D warnings` ok; `cargo test --workspace` 175 passed / 0
+  failed (core 64, collection 74, cli 37: 11 unit + 5 cli + 9 collection + 3 example_workflow + 9
+  workspace). Still uncommitted (flow gate).
+- Next: T3b — Tauri `open_workspace` command returning real engine data + shell wiring (rail, sidebar,
+  problems).

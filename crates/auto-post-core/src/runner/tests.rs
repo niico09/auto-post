@@ -452,3 +452,362 @@ async fn statuses_without_a_policy_are_not_recovered() {
     ));
     assert_eq!(http.requests().len(), 1);
 }
+
+/// Builds a workspace on disk from `files` (paths relative to the workspace
+/// root) and its `auto-post.workspace.json` value.
+fn load_fixture(
+    files: &[(&str, &str)],
+    workspace: Value,
+) -> (tempfile::TempDir, crate::workspace::Workspace) {
+    let dir = tempfile::tempdir().unwrap();
+    for (relative, content) in files {
+        let path = dir.path().join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    let file = dir.path().join(crate::workspace::WORKSPACE_FILE_NAME);
+    std::fs::write(&file, serde_json::to_string(&workspace).unwrap()).unwrap();
+    let loaded = crate::workspace::load_workspace(&file).unwrap();
+    (dir, loaded)
+}
+
+fn two_services() -> Value {
+    json!({
+        "version": 1,
+        "services": [
+            {"name": "auth", "path": "auth", "hue": 0},
+            {"name": "orders", "path": "orders", "hue": 1}
+        ]
+    })
+}
+
+#[tokio::test]
+async fn cross_service_workflow_steps_share_globals_and_resolve_in_their_own_service() {
+    let (_dir, workspace) = load_fixture(
+        &[
+            (
+                "auth/requests/login.json",
+                r#"{"method":"GET","url":"http://auth/login",
+                    "outputs":{"tok":{"from":"body","path":"$.token"}}}"#,
+            ),
+            (
+                "auth/workflows/refresh.json",
+                r#"{"steps":[{"id":"l","request":"login",
+                    "set_global":{"token":"{{steps.l.tok}}"}}]}"#,
+            ),
+            (
+                "orders/requests/create.json",
+                r#"{"method":"POST","url":"http://orders/create",
+                    "body":{"token":"{{inputs.token}}"},"inputs":{"token":{}}}"#,
+            ),
+            (
+                "orders/workflows/main.json",
+                r#"{"steps":[
+                    {"id":"login","workflow":"auth:refresh"},
+                    {"id":"create","request":"create","with":{"token":"{{globals.token}}"}}
+                ]}"#,
+            ),
+        ],
+        two_services(),
+    );
+    let http = FakeHttp::new(|request| {
+        if request.url.ends_with("/login") {
+            reply(200, json!({"token": "abc"}))
+        } else {
+            reply(200, json!({"ok": true}))
+        }
+    });
+
+    let outputs = Runner::new_workspace(&workspace, "orders", &http)
+        .run("main", Map::new(), &mut Map::new())
+        .await
+        .unwrap();
+    assert!(outputs.is_empty());
+    let requests = http.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].url, "http://auth/login");
+    assert_eq!(requests[1].url, "http://orders/create");
+    assert_eq!(json_of(&requests[1]), json!({"token": "abc"}));
+}
+
+#[tokio::test]
+async fn recovery_workflow_can_live_in_another_service() {
+    let (_dir, workspace) = load_fixture(
+        &[
+            (
+                "auth/requests/login.json",
+                r#"{"method":"GET","url":"http://auth/login"}"#,
+            ),
+            (
+                "auth/workflows/refresh.json",
+                r#"{"steps":[{"id":"l","request":"login"}]}"#,
+            ),
+            (
+                "orders/requests/create.json",
+                r#"{"method":"GET","url":"http://orders/create"}"#,
+            ),
+            (
+                "orders/workflows/main.json",
+                r#"{"steps":[
+                    {"id":"c","request":"create","on_status":{"401":{"run":"auth:refresh"}}}
+                ]}"#,
+            ),
+        ],
+        two_services(),
+    );
+    let mut attempts = 0;
+    let http = FakeHttp::new(move |request| {
+        if request.url.ends_with("/login") {
+            reply(200, json!({}))
+        } else {
+            attempts += 1;
+            if attempts == 1 {
+                reply(401, json!({}))
+            } else {
+                reply(200, json!({"ok": true}))
+            }
+        }
+    });
+
+    Runner::new_workspace(&workspace, "orders", &http)
+        .run("main", Map::new(), &mut Map::new())
+        .await
+        .unwrap();
+    let requests = http.requests();
+    assert_eq!(
+        requests.iter().map(|r| r.url.as_str()).collect::<Vec<_>>(),
+        vec![
+            "http://orders/create",
+            "http://auth/login",
+            "http://orders/create"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn broken_cross_service_references_fail_at_run_time() {
+    let (_dir, workspace) = load_fixture(
+        &[
+            (
+                "auth/requests/ping.json",
+                r#"{"method":"GET","url":"http://auth/ping"}"#,
+            ),
+            ("auth/workflows/noop.json", r#"{"steps":[]}"#),
+            (
+                "legacy/requests/ping.json",
+                r#"{"method":"GET","url":"http://legacy/ping"}"#,
+            ),
+            ("legacy/workflows/noop.json", r#"{"steps":[]}"#),
+            (
+                "orders/requests/ping.json",
+                r#"{"method":"GET","url":"http://orders/ping"}"#,
+            ),
+            (
+                "orders/workflows/disabled.json",
+                r#"{"steps":[{"id":"s","request":"legacy:ping"}]}"#,
+            ),
+            (
+                "orders/workflows/ghost_svc.json",
+                r#"{"steps":[{"id":"s","request":"billing:charge"}]}"#,
+            ),
+            (
+                "orders/workflows/ghost_target.json",
+                r#"{"steps":[{"id":"s","request":"auth:nope"}]}"#,
+            ),
+            ("orders/workflows/noop.json", r#"{"steps":[]}"#),
+        ],
+        json!({
+            "version": 1,
+            "services": [
+                {"name": "auth", "path": "auth", "hue": 0},
+                {"name": "legacy", "path": "legacy", "hue": 1, "enabled": false},
+                {"name": "orders", "path": "orders", "hue": 2}
+            ]
+        }),
+    );
+    let http = FakeHttp::new(|_| reply(200, json!({})));
+
+    let cases = [
+        (
+            "disabled",
+            r#"service "legacy" is disabled (reference "legacy:ping")"#,
+        ),
+        (
+            "ghost_svc",
+            r#"unknown service "billing" in reference "billing:charge""#,
+        ),
+        (
+            "ghost_target",
+            r#"unknown request "nope" in service "auth""#,
+        ),
+    ];
+    for (workflow, expected) in cases {
+        let err = Runner::new_workspace(&workspace, "orders", &http)
+            .run(workflow, Map::new(), &mut Map::new())
+            .await
+            .unwrap_err();
+        assert_eq!(err.root_cause().to_string(), expected, "{workflow}");
+    }
+
+    let err = Runner::new_workspace(&workspace, "ghost", &http)
+        .run("main", Map::new(), &mut Map::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.root_cause().to_string(),
+        r#"unknown service "ghost" in reference "main""#
+    );
+
+    // A disabled entry service is rejected even when the workflow is
+    // qualified to another service.
+    let err = Runner::new_workspace(&workspace, "legacy", &http)
+        .run("orders:noop", Map::new(), &mut Map::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.root_cause().to_string(),
+        r#"service "legacy" is disabled (reference "orders:noop")"#
+    );
+}
+
+#[tokio::test]
+async fn cyclic_workflows_fail_with_a_controlled_error() {
+    let (_dir, workspace) = load_fixture(
+        &[
+            (
+                "auth/requests/ping.json",
+                r#"{"method":"GET","url":"http://auth/ping"}"#,
+            ),
+            (
+                "auth/workflows/a.json",
+                r#"{"steps":[{"id":"to_b","workflow":"b"}]}"#,
+            ),
+            (
+                "auth/workflows/b.json",
+                r#"{"steps":[{"id":"to_a","workflow":"a"}]}"#,
+            ),
+            (
+                "auth/workflows/loop.json",
+                r#"{"steps":[{"id":"back","workflow":"orders:main"}]}"#,
+            ),
+            (
+                "orders/requests/ping.json",
+                r#"{"method":"GET","url":"http://orders/ping"}"#,
+            ),
+            (
+                "orders/workflows/main.json",
+                r#"{"steps":[{"id":"to_auth","workflow":"auth:loop"}]}"#,
+            ),
+        ],
+        two_services(),
+    );
+    let http = FakeHttp::new(|_| reply(200, json!({})));
+
+    let err = Runner::new_workspace(&workspace, "auth", &http)
+        .run("a", Map::new(), &mut Map::new())
+        .await
+        .unwrap_err();
+    assert!(matches!(err.root_cause(), RunError::WorkflowCycle { .. }));
+    assert_eq!(
+        err.root_cause().to_string(),
+        "workflow cycle detected: auth:a -> auth:b -> auth:a"
+    );
+
+    let err = Runner::new_workspace(&workspace, "orders", &http)
+        .run("main", Map::new(), &mut Map::new())
+        .await
+        .unwrap_err();
+    assert!(matches!(err.root_cause(), RunError::WorkflowCycle { .. }));
+    assert_eq!(
+        err.root_cause().to_string(),
+        "workflow cycle detected: orders:main -> auth:loop -> orders:main"
+    );
+    assert!(http.requests().is_empty());
+}
+
+#[tokio::test]
+async fn self_qualified_references_resolve_in_the_current_service() {
+    let (_dir, workspace) = load_fixture(
+        &[
+            (
+                "auth/requests/ping.json",
+                r#"{"method":"GET","url":"http://auth/ping"}"#,
+            ),
+            ("auth/workflows/noop.json", r#"{"steps":[]}"#),
+            (
+                "orders/requests/create.json",
+                r#"{"method":"GET","url":"http://orders/create"}"#,
+            ),
+            (
+                "orders/workflows/helper.json",
+                r#"{"steps":[{"id":"h","request":"orders:create"}]}"#,
+            ),
+            (
+                "orders/workflows/main.json",
+                r#"{"steps":[
+                    {"id":"local_req","request":"orders:create"},
+                    {"id":"local_wf","workflow":"orders:helper"}
+                ]}"#,
+            ),
+        ],
+        two_services(),
+    );
+    assert!(
+        workspace.problems().is_empty(),
+        "{:?}",
+        workspace.problems()
+    );
+
+    let http = FakeHttp::new(|_| reply(200, json!({"ok": true})));
+    Runner::new_workspace(&workspace, "orders", &http)
+        .run("main", Map::new(), &mut Map::new())
+        .await
+        .unwrap();
+    let urls: Vec<String> = http.requests().into_iter().map(|r| r.url).collect();
+    assert_eq!(urls, vec!["http://orders/create", "http://orders/create"]);
+}
+
+#[tokio::test]
+async fn target_service_globals_file_is_not_merged_mid_run() {
+    let (_dir, workspace) = load_fixture(
+        &[
+            (
+                "orders/requests/create.json",
+                r#"{"method":"GET","url":"http://orders/create"}"#,
+            ),
+            (
+                "orders/workflows/main.json",
+                r#"{"steps":[{"id":"call","workflow":"auth:refresh"}]}"#,
+            ),
+            ("orders/globals.json", r#"{"order_only":"o"}"#),
+            (
+                "auth/requests/login.json",
+                r#"{"method":"GET","url":"http://auth/login"}"#,
+            ),
+            (
+                "auth/workflows/refresh.json",
+                r#"{"steps":[{"id":"l","request":"login",
+                    "set_global":{"seen_shared":"{{globals.shared}}"}}]}"#,
+            ),
+            ("auth/globals.json", r#"{"auth_only":"a","shared":"auth"}"#),
+        ],
+        json!({
+            "version": 1,
+            "services": [
+                {"name": "auth", "path": "auth", "hue": 0},
+                {"name": "orders", "path": "orders", "hue": 1}
+            ],
+            "globals": {"shared": "workspace"}
+        }),
+    );
+    let http = FakeHttp::new(|_| reply(200, json!({})));
+    let mut globals = workspace.initial_globals("orders", None).unwrap();
+    Runner::new_workspace(&workspace, "orders", &http)
+        .run("main", Map::new(), &mut globals)
+        .await
+        .unwrap();
+    assert_eq!(globals.get("shared"), Some(&json!("workspace")));
+    assert_eq!(globals.get("seen_shared"), Some(&json!("workspace")));
+    assert_eq!(globals.get("order_only"), Some(&json!("o")));
+    assert_eq!(globals.get("auth_only"), None);
+}

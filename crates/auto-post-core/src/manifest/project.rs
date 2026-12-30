@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use super::model::{RequestDef, Workflow};
-use super::validation::{validate, ValidationError};
+use super::validation::{validate, validate_with_external_refs, ValidationError};
 
 /// Immutable, validated manifest set. Can only be built through
 /// [`Project::from_parts`] (or the loader), so every instance is consistent.
@@ -24,6 +24,22 @@ impl Project {
         globals: Map<String, Value>,
     ) -> Result<Self, ValidationError> {
         validate(&requests, &workflows)?;
+        Ok(Self {
+            requests,
+            workflows,
+            globals,
+        })
+    }
+
+    /// Builds a project whose workflows may reference other services as
+    /// `service:name`; only local references are validated here, the workspace
+    /// layer resolves the rest.
+    pub fn from_parts_with_external_refs(
+        requests: BTreeMap<String, RequestDef>,
+        workflows: BTreeMap<String, Workflow>,
+        globals: Map<String, Value>,
+    ) -> Result<Self, ValidationError> {
+        validate_with_external_refs(&requests, &workflows)?;
         Ok(Self {
             requests,
             workflows,

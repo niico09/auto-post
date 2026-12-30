@@ -5,7 +5,21 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::Value;
 use thiserror::Error;
 
-use super::model::{InputDef, RequestDef, StepTarget, Workflow};
+use super::model::{InputDef, RequestDef, Step, StepTarget, Workflow};
+
+/// A cross-service reference error, shared by workspace validation and the
+/// runner so both report the same wording.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ReferenceError {
+    #[error("unknown service \"{service}\" in reference \"{reference}\"")]
+    UnknownService { service: String, reference: String },
+    #[error("service \"{service}\" is disabled (reference \"{reference}\")")]
+    DisabledService { service: String, reference: String },
+    #[error("unknown request \"{name}\" in service \"{service}\"")]
+    UnknownServiceRequest { service: String, name: String },
+    #[error("unknown workflow \"{name}\" in service \"{service}\"")]
+    UnknownServiceWorkflow { service: String, name: String },
+}
 
 /// A manifest inconsistency, always naming the offending workflow/step.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -51,79 +65,247 @@ pub enum ValidationError {
     },
     #[error("workflow cycle detected: {}", .cycle.join(" -> "))]
     WorkflowCycle { cycle: Vec<String> },
+    #[error(transparent)]
+    Reference(#[from] ReferenceError),
 }
 
 pub(super) fn validate(
     requests: &BTreeMap<String, RequestDef>,
     workflows: &BTreeMap<String, Workflow>,
 ) -> Result<(), ValidationError> {
-    for (name, workflow) in workflows {
-        validate_workflow(name, workflow, requests, workflows)?;
-    }
-    detect_cycles(workflows)
+    validate_with(requests, workflows, Scope::Local)
 }
 
-fn validate_workflow(
-    name: &str,
-    workflow: &Workflow,
+/// Like [`validate`], but `service:name` references are left to the workspace
+/// layer: only local references are checked here, and cycle detection is owned
+/// by the workspace call graph validator.
+pub(super) fn validate_with_external_refs(
     requests: &BTreeMap<String, RequestDef>,
     workflows: &BTreeMap<String, Workflow>,
 ) -> Result<(), ValidationError> {
+    validate_with(requests, workflows, Scope::Workspace)
+}
+
+/// How local validation treats qualified (`service:name`) references.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// Single project: every reference must resolve locally.
+    Local,
+    /// Workspace project: qualified references belong to the workspace layer.
+    Workspace,
+}
+
+/// Splits a `service:name` reference at its first `:`; `None` for a local name.
+pub(crate) fn split_qualified(reference: &str) -> Option<(&str, &str)> {
+    reference.split_once(':')
+}
+
+/// Whether a step reference names a request or a workflow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TargetKind {
+    Request,
+    Workflow,
+}
+
+/// Why a reference could not be resolved while validating a workflow.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ResolveError {
+    UnknownRequest(String),
+    UnknownWorkflow(String),
+    Reference(ReferenceError),
+}
+
+impl From<ReferenceError> for ResolveError {
+    fn from(error: ReferenceError) -> Self {
+        Self::Reference(error)
+    }
+}
+
+/// Resolves step references during validation; implemented by the local
+/// project validator and by the workspace cross-service validator.
+pub(crate) trait TargetResolver {
+    /// Declared inputs of the target, or `None` when the reference is external
+    /// and left to the workspace layer.
+    fn resolve(
+        &self,
+        kind: TargetKind,
+        reference: &str,
+    ) -> Result<Option<&BTreeMap<String, InputDef>>, ResolveError>;
+}
+
+/// One validation failure of a workflow, with the step that produced it.
+pub(crate) struct Failure {
+    pub step: Option<String>,
+    pub error: ValidationError,
+}
+
+/// Walks the steps of `workflow` once, resolving every step target and
+/// recovery reference through `resolver`, and collects all failures in step
+/// order.
+pub(crate) fn validate_workflow(
+    workflow_name: &str,
+    workflow: &Workflow,
+    resolver: &dyn TargetResolver,
+) -> Vec<Failure> {
+    let mut failures = Vec::new();
     let mut seen = HashSet::new();
     for step in &workflow.steps {
         if !seen.insert(step.id.as_str()) {
-            return Err(ValidationError::DuplicateStepId {
-                workflow: name.to_owned(),
-                step: step.id.clone(),
-            });
-        }
-        let (target, declared) = match &step.target {
-            StepTarget::Request(request) => {
-                let def = requests
-                    .get(request)
-                    .ok_or_else(|| ValidationError::UnknownRequest {
-                        workflow: name.to_owned(),
-                        step: step.id.clone(),
-                        request: request.clone(),
-                    })?;
-                (request, &def.inputs)
-            }
-            StepTarget::Workflow(target) => {
-                let callee =
-                    workflows
-                        .get(target)
-                        .ok_or_else(|| ValidationError::UnknownWorkflow {
-                            workflow: name.to_owned(),
-                            step: step.id.clone(),
-                            target: target.clone(),
-                        })?;
-                (target, &callee.inputs)
-            }
-        };
-        check_bindings(name, &step.id, target, declared, &step.with)?;
-
-        for policy in step.on_status.values() {
-            let recovery =
-                workflows
-                    .get(&policy.run)
-                    .ok_or_else(|| ValidationError::UnknownWorkflow {
-                        workflow: name.to_owned(),
-                        step: step.id.clone(),
-                        target: policy.run.clone(),
-                    })?;
-            if let Some((input, _)) = recovery.inputs.iter().find(|(_, def)| def.is_required()) {
-                return Err(ValidationError::RecoveryNeedsInput {
-                    workflow: name.to_owned(),
+            failures.push(Failure {
+                step: Some(step.id.clone()),
+                error: ValidationError::DuplicateStepId {
+                    workflow: workflow_name.to_owned(),
                     step: step.id.clone(),
-                    target: policy.run.clone(),
-                    input: input.clone(),
+                },
+            });
+            continue;
+        }
+        let (kind, reference) = match &step.target {
+            StepTarget::Request(reference) => (TargetKind::Request, reference.as_str()),
+            StepTarget::Workflow(reference) => (TargetKind::Workflow, reference.as_str()),
+        };
+        check_target(
+            workflow_name,
+            step,
+            resolver,
+            kind,
+            reference,
+            &mut failures,
+        );
+        for policy in step.on_status.values() {
+            check_recovery_target(workflow_name, step, resolver, &policy.run, &mut failures);
+        }
+    }
+    failures
+}
+
+fn check_target(
+    workflow_name: &str,
+    step: &Step,
+    resolver: &dyn TargetResolver,
+    kind: TargetKind,
+    reference: &str,
+    failures: &mut Vec<Failure>,
+) {
+    match resolver.resolve(kind, reference) {
+        Ok(Some(declared)) => {
+            if let Err(error) =
+                check_bindings(workflow_name, &step.id, reference, declared, &step.with)
+            {
+                failures.push(Failure {
+                    step: Some(step.id.clone()),
+                    error,
                 });
             }
         }
+        Ok(None) => {}
+        Err(error) => failures.push(Failure {
+            step: Some(step.id.clone()),
+            error: resolve_error(error, workflow_name, &step.id),
+        }),
+    }
+}
+
+fn check_recovery_target(
+    workflow_name: &str,
+    step: &Step,
+    resolver: &dyn TargetResolver,
+    target: &str,
+    failures: &mut Vec<Failure>,
+) {
+    match resolver.resolve(TargetKind::Workflow, target) {
+        Ok(Some(declared)) => {
+            if let Some((input, _)) = declared.iter().find(|(_, def)| def.is_required()) {
+                failures.push(Failure {
+                    step: Some(step.id.clone()),
+                    error: ValidationError::RecoveryNeedsInput {
+                        workflow: workflow_name.to_owned(),
+                        step: step.id.clone(),
+                        target: target.to_owned(),
+                        input: input.clone(),
+                    },
+                });
+            }
+        }
+        Ok(None) => {}
+        Err(error) => failures.push(Failure {
+            step: Some(step.id.clone()),
+            error: resolve_error(error, workflow_name, &step.id),
+        }),
+    }
+}
+
+fn resolve_error(error: ResolveError, workflow: &str, step: &str) -> ValidationError {
+    match error {
+        ResolveError::UnknownRequest(request) => ValidationError::UnknownRequest {
+            workflow: workflow.to_owned(),
+            step: step.to_owned(),
+            request,
+        },
+        ResolveError::UnknownWorkflow(target) => ValidationError::UnknownWorkflow {
+            workflow: workflow.to_owned(),
+            step: step.to_owned(),
+            target,
+        },
+        ResolveError::Reference(error) => ValidationError::Reference(error),
+    }
+}
+
+fn validate_with(
+    requests: &BTreeMap<String, RequestDef>,
+    workflows: &BTreeMap<String, Workflow>,
+    scope: Scope,
+) -> Result<(), ValidationError> {
+    let resolver = LocalResolver {
+        requests,
+        workflows,
+        scope,
+    };
+    for (name, workflow) in workflows {
+        if let Some(failure) = validate_workflow(name, workflow, &resolver)
+            .into_iter()
+            .next()
+        {
+            return Err(failure.error);
+        }
+    }
+    if scope == Scope::Local {
+        detect_cycles(workflows)?;
     }
     Ok(())
 }
 
+struct LocalResolver<'a> {
+    requests: &'a BTreeMap<String, RequestDef>,
+    workflows: &'a BTreeMap<String, Workflow>,
+    scope: Scope,
+}
+
+impl TargetResolver for LocalResolver<'_> {
+    fn resolve(
+        &self,
+        kind: TargetKind,
+        reference: &str,
+    ) -> Result<Option<&BTreeMap<String, InputDef>>, ResolveError> {
+        if self.scope == Scope::Workspace && split_qualified(reference).is_some() {
+            return Ok(None);
+        }
+        match kind {
+            TargetKind::Request => self
+                .requests
+                .get(reference)
+                .map(|def| Some(&def.inputs))
+                .ok_or_else(|| ResolveError::UnknownRequest(reference.to_owned())),
+            TargetKind::Workflow => self
+                .workflows
+                .get(reference)
+                .map(|workflow| Some(&workflow.inputs))
+                .ok_or_else(|| ResolveError::UnknownWorkflow(reference.to_owned())),
+        }
+    }
+}
+
+/// Checks `with` bindings against the target's declared inputs.
 fn check_bindings(
     workflow: &str,
     step: &str,
@@ -323,6 +505,41 @@ mod tests {
         assert!(matches!(
             project(requests(), workflows).unwrap_err(),
             ValidationError::RecoveryNeedsInput { input, .. } if input == "user"
+        ));
+    }
+
+    #[test]
+    fn single_project_mode_rejects_qualified_references() {
+        let workflows = json!({"main": {"steps": [{"id": "a", "request": "auth:login"}]}});
+        assert!(matches!(
+            project(requests(), workflows).unwrap_err(),
+            ValidationError::UnknownRequest { request, .. } if request == "auth:login"
+        ));
+    }
+
+    #[test]
+    fn external_refs_mode_skips_qualified_targets_but_checks_local_ones() {
+        let qualified = json!({"main": {"steps": [
+            {"id": "a", "request": "auth:login", "with": {"anything": 1}},
+            {"id": "b", "workflow": "auth:refresh", "with": {"x": 1}},
+            {"id": "c", "request": "ping", "on_status": {"401": {"run": "auth:refresh"}}}
+        ]}});
+        assert!(Project::from_parts_with_external_refs(
+            serde_json::from_value(requests()).unwrap(),
+            serde_json::from_value(qualified).unwrap(),
+            Map::new(),
+        )
+        .is_ok());
+
+        let local_unknown = json!({"main": {"steps": [{"id": "a", "request": "nope"}]}});
+        assert!(matches!(
+            Project::from_parts_with_external_refs(
+                serde_json::from_value(requests()).unwrap(),
+                serde_json::from_value(local_unknown).unwrap(),
+                Map::new(),
+            )
+            .unwrap_err(),
+            ValidationError::UnknownRequest { .. }
         ));
     }
 

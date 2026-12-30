@@ -11,4 +11,7 @@ pub use model::{
     Step, StepShapeError, StepTarget, Workflow,
 };
 pub use project::Project;
+pub(crate) use validation::{
+    split_qualified, validate_workflow, ResolveError, TargetKind, TargetResolver,
+};
 pub use validation::{ReferenceError, ValidationError};

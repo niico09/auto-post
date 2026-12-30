@@ -7,6 +7,8 @@
 //! them, `workspace validate` exits non-zero) and fail only when a run reaches
 //! the offending step.
 
+#[cfg(test)]
+mod tests;
 mod validate;
 
 use std::collections::BTreeMap;

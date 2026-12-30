@@ -1,0 +1,388 @@
+//! Workspace loader, precedence and cross-service validation tests.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::*;
+
+const PING: &str = r#"{"method":"GET","url":"http://x/ping"}"#;
+
+fn write(path: &Path, content: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+}
+
+/// Creates `<root>/<name>` with `requests/` and `workflows/` plus the given files.
+fn project(root: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = root.join(name);
+    fs::create_dir_all(dir.join("requests")).unwrap();
+    fs::create_dir_all(dir.join("workflows")).unwrap();
+    for (rel, content) in files {
+        write(&dir.join(rel), content);
+    }
+    dir
+}
+
+fn workspace_file(root: &Path, value: Value) -> PathBuf {
+    let path = root.join(WORKSPACE_FILE_NAME);
+    write(&path, &serde_json::to_string_pretty(&value).unwrap());
+    path
+}
+
+fn messages(ws: &Workspace) -> Vec<String> {
+    ws.problems().iter().map(|p| p.message.clone()).collect()
+}
+
+fn minimal_service(root: &Path, name: &str) {
+    project(
+        root,
+        name,
+        &[
+            ("requests/ping.json", PING),
+            ("workflows/noop.json", r#"{"steps":[]}"#),
+        ],
+    );
+}
+
+#[test]
+fn loads_services_and_reports_broken_cross_service_references() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    project(
+        root,
+        "auth",
+        &[
+            ("requests/login.json", PING),
+            (
+                "workflows/refresh.json",
+                r#"{"steps":[{"id":"l","request":"login"}]}"#,
+            ),
+        ],
+    );
+    project(
+        root,
+        "orders",
+        &[
+            ("requests/place.json", PING),
+            (
+                "workflows/main.json",
+                r#"{"steps":[
+                    {"id":"call_auth","request":"auth:login"},
+                    {"id":"ghost_svc","request":"billing:charge"},
+                    {"id":"disabled_svc","request":"legacy:ping"},
+                    {"id":"ghost_target","request":"auth:nope"},
+                    {"id":"ghost_wf","workflow":"auth:missing_wf"}
+                ]}"#,
+            ),
+        ],
+    );
+    project(
+        root,
+        "legacy",
+        &[
+            ("requests/ping.json", PING),
+            ("workflows/noop.json", r#"{"steps":[]}"#),
+        ],
+    );
+    let file = workspace_file(
+        root,
+        json!({
+            "version": 1,
+            "services": [
+                {"name": "auth", "path": "auth", "hue": 265},
+                {"name": "orders", "path": "orders", "hue": 195},
+                {"name": "legacy", "path": "legacy", "hue": 110, "enabled": false}
+            ]
+        }),
+    );
+
+    let ws = load_workspace(&file).unwrap();
+    assert_eq!(
+        ws.services().map(Service::name).collect::<Vec<_>>(),
+        vec!["auth", "legacy", "orders"]
+    );
+    let auth = ws.service("auth").unwrap();
+    assert_eq!(auth.hue(), 265);
+    assert!(auth.enabled());
+    assert!(!ws.service("legacy").unwrap().enabled());
+    assert_eq!(
+        messages(&ws),
+        vec![
+            r#"unknown service "billing" in reference "billing:charge""#,
+            r#"service "legacy" is disabled (reference "legacy:ping")"#,
+            r#"unknown request "nope" in service "auth""#,
+            r#"unknown workflow "missing_wf" in service "auth""#,
+        ]
+    );
+    let first = &ws.problems()[0];
+    assert_eq!(first.service, "orders");
+    assert_eq!(first.workflow.as_deref(), Some("main"));
+    assert_eq!(first.step.as_deref(), Some("ghost_svc"));
+}
+
+#[test]
+fn rejects_invalid_workspace_files_with_exact_messages() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    minimal_service(root, "auth");
+
+    let cases: Vec<(Value, &str)> = vec![
+        (
+            json!({"version": 2, "services": [{"name": "auth", "path": "auth", "hue": 0}]}),
+            "unsupported workspace version 2; this build supports version 1",
+        ),
+        (
+            json!({"version": 1, "services": []}),
+            "workspace has no services",
+        ),
+        (
+            json!({"version": 1, "services": [
+                {"name": "auth", "path": "auth", "hue": 0},
+                {"name": "auth", "path": "auth", "hue": 1}
+            ]}),
+            r#"service "auth" is defined twice"#,
+        ),
+        (
+            json!({"version": 1, "services": [{"name": "a:b", "path": "auth", "hue": 0}]}),
+            r#"service name "a:b" is not valid (allowed: letters, digits, '-' and '_', starting with a letter or digit)"#,
+        ),
+        (
+            json!({"version": 1, "services": [{"name": "auth", "path": "/tmp/auth", "hue": 0}]}),
+            r#"service "auth": path "/tmp/auth" must be relative to the workspace file"#,
+        ),
+        (
+            json!({"version": 1, "services": [{"name": "auth", "path": "auth", "hue": 400}]}),
+            r#"service "auth": hue 400 is out of range (0-359)"#,
+        ),
+        (
+            json!({"version": 1, "services": [{"name": "auth", "path": "auth", "hue": 0}],
+                   "overrides": {"ghost": {"globals": {}}}}),
+            r#"override for unknown service "ghost""#,
+        ),
+        (
+            json!({"version": 1, "services": [{"name": "auth", "path": "auth", "hue": 0}],
+                   "defaultEnvironment": "qa"}),
+            r#"unknown environment "qa""#,
+        ),
+        (
+            json!({"version": 1, "services": [{"name": "auth", "path": "auth", "hue": 0}],
+                   "overrides": {"auth": {"environments": {"qa": {}}}}}),
+            r#"unknown environment "qa""#,
+        ),
+    ];
+    for (value, expected) in cases {
+        let file = workspace_file(root, value);
+        let err = load_workspace(&file).unwrap_err().to_string();
+        assert_eq!(err, expected);
+    }
+
+    // Unknown keys are rejected by the parser, naming the file.
+    let file = workspace_file(
+        root,
+        json!({"version": 1, "services": [{"name": "auth", "path": "auth", "hue": 0}], "extra": 1}),
+    );
+    let err = load_workspace(&file).unwrap_err().to_string();
+    assert!(err.starts_with("invalid JSON in"), "{err}");
+
+    // A service directory that cannot be loaded names the service and dir.
+    let file = workspace_file(
+        root,
+        json!({"version": 1, "services": [{"name": "ghost", "path": "missing", "hue": 0}]}),
+    );
+    let err = load_workspace(&file).unwrap_err().to_string();
+    assert!(err.starts_with(r#"service "ghost": cannot load "#), "{err}");
+}
+
+#[test]
+fn initial_globals_follow_the_documented_precedence() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    project(
+        root,
+        "orders",
+        &[
+            ("requests/ping.json", PING),
+            ("workflows/noop.json", r#"{"steps":[]}"#),
+            ("globals.json", r#"{"a":"service","b":"service"}"#),
+        ],
+    );
+    minimal_service(root, "auth");
+    minimal_service(root, "legacy");
+    let file = workspace_file(
+        root,
+        json!({
+            "version": 1,
+            "services": [
+                {"name": "auth", "path": "auth", "hue": 0},
+                {"name": "legacy", "path": "legacy", "hue": 1, "enabled": false},
+                {"name": "orders", "path": "orders", "hue": 2}
+            ],
+            "globals": {
+                "a": "workspace", "b": "workspace", "c": "workspace",
+                "d": "workspace", "e": "workspace", "f": "workspace"
+            },
+            "environments": {
+                "dev": {"c": "env", "d": "env", "e": "env", "f": "env"},
+                "staging": {"c": "staging"}
+            },
+            "defaultEnvironment": "dev",
+            "overrides": {
+                "orders": {
+                    "globals": {"b": "override", "c": "override"},
+                    "environments": {"dev": {"d": "override-env", "e": "override-env"}}
+                }
+            }
+        }),
+    );
+    let ws = load_workspace(&file).unwrap();
+
+    let orders_dev = ws.initial_globals("orders", Some("dev")).unwrap();
+    assert_eq!(
+        Value::Object(orders_dev),
+        json!({
+            "a": "service", "b": "override", "c": "env",
+            "d": "override-env", "e": "override-env", "f": "env"
+        })
+    );
+    assert_eq!(
+        ws.initial_globals("orders", None).unwrap(),
+        ws.initial_globals("orders", Some("dev")).unwrap()
+    );
+
+    let auth_staging = ws.initial_globals("auth", Some("staging")).unwrap();
+    assert_eq!(
+        Value::Object(auth_staging),
+        json!({
+            "a": "workspace", "b": "workspace", "c": "staging",
+            "d": "workspace", "e": "workspace", "f": "workspace"
+        })
+    );
+
+    assert_eq!(
+        ws.initial_globals("orders", Some("qa"))
+            .unwrap_err()
+            .to_string(),
+        r#"unknown environment "qa""#
+    );
+    assert_eq!(
+        ws.initial_globals("ghost", None).unwrap_err().to_string(),
+        r#"unknown service "ghost""#
+    );
+    assert_eq!(
+        ws.initial_globals("legacy", None).unwrap_err().to_string(),
+        r#"service "legacy" is disabled"#
+    );
+}
+
+#[test]
+fn validates_cross_service_bindings_and_cycles() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    project(
+        root,
+        "auth",
+        &[
+            (
+                "requests/login.json",
+                r#"{"method":"GET","url":"http://a/login","inputs":{"who":{}}}"#,
+            ),
+            (
+                "workflows/refresh.json",
+                r#"{"steps":[
+                    {"id":"l","request":"login","with":{"who":"x"}},
+                    {"id":"back","workflow":"orders:main"}
+                ]}"#,
+            ),
+        ],
+    );
+    project(
+        root,
+        "orders",
+        &[
+            ("requests/ping.json", PING),
+            (
+                "workflows/main.json",
+                r#"{"steps":[
+                    {"id":"bad_unknown","request":"auth:login","with":{"nope":1}},
+                    {"id":"bad_missing","request":"auth:login"},
+                    {"id":"loop","workflow":"auth:refresh"}
+                ]}"#,
+            ),
+        ],
+    );
+    let file = workspace_file(
+        root,
+        json!({
+            "version": 1,
+            "services": [
+                {"name": "auth", "path": "auth", "hue": 0},
+                {"name": "orders", "path": "orders", "hue": 1}
+            ]
+        }),
+    );
+    let ws = load_workspace(&file).unwrap();
+    let messages = messages(&ws);
+    let expected = [
+        r#"workflow `main`, step `bad_unknown`: `auth:login` declares no input `nope`"#,
+        r#"workflow `main`, step `bad_missing`: missing required input `who` of `auth:login`"#,
+        "workflow cycle detected: auth:refresh -> orders:main -> auth:refresh",
+    ];
+    for message in expected {
+        assert!(
+            messages.iter().any(|m| m == message),
+            "missing {message:?} in {messages:?}"
+        );
+    }
+    let cycle = ws
+        .problems()
+        .iter()
+        .find(|p| p.message.starts_with("workflow cycle"))
+        .unwrap();
+    assert_eq!(cycle.service, "auth");
+    assert_eq!(cycle.workflow.as_deref(), Some("refresh"));
+    assert_eq!(cycle.step, None);
+}
+
+#[test]
+fn local_cycles_within_a_service_are_problems_not_load_failures() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    project(
+        root,
+        "auth",
+        &[
+            ("requests/ping.json", PING),
+            (
+                "workflows/a.json",
+                r#"{"steps":[{"id":"s","workflow":"b"}]}"#,
+            ),
+            (
+                "workflows/b.json",
+                r#"{"steps":[{"id":"s","workflow":"a"}]}"#,
+            ),
+        ],
+    );
+    minimal_service(root, "orders");
+    let file = workspace_file(
+        root,
+        json!({
+            "version": 1,
+            "services": [
+                {"name": "auth", "path": "auth", "hue": 0},
+                {"name": "orders", "path": "orders", "hue": 1}
+            ]
+        }),
+    );
+    let ws = load_workspace(&file).unwrap();
+    let problems = ws.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].service, "auth");
+    assert_eq!(problems[0].workflow.as_deref(), Some("a"));
+    assert_eq!(problems[0].step, None);
+    assert_eq!(
+        problems[0].message,
+        "workflow cycle detected: auth:a -> auth:b -> auth:a"
+    );
+}

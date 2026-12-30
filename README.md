@@ -128,18 +128,30 @@ Each step has an `id` (unique in the workflow) and exactly one of `request` or
 ## CLI
 
 ```
-auto-post validate [--dir <project>]
+auto-post validate [--dir <project>] [--workspace <file>]
 auto-post run <workflow> [--dir <project>] [--input KEY=VALUE]...
                          [--global KEY=VALUE]... [--verbose]
+auto-post run <workflow> --workspace <file> --service <name> [--env <name>]
+                         [--input KEY=VALUE]... [--global KEY=VALUE]... [--verbose]
 ```
 
-* `--dir` defaults to the current directory.
+* `--dir` defaults to the current directory. `--dir` and `--workspace` are
+  mutually exclusive; `--service` is required with `--workspace`, and
+  `--service`/`--env` require `--workspace`.
 * `validate` prints `OK: ...` or the first error (unknown references, missing
   bindings, duplicate step ids, cycles, malformed JSON with the file path).
-* `run` prints the workflow outputs as pretty JSON on stdout.
+* `validate --workspace` validates every service and prints `OK: N service(s),
+  0 problem(s)` when clean. Broken cross-service references and workspace-wide
+  workflow cycles are structured problems, printed one per line as
+  `service[/workflow[/step]]: message`; every problem is printed and the
+  command exits `1`.
+* `run` prints the workflow outputs as pretty JSON on stdout. In workspace
+  mode `--service` selects the entry service and `--env` selects a workspace
+  environment (otherwise `defaultEnvironment` applies).
 * `--input` / `--global`: `VALUE` is parsed as JSON when valid (`3`, `true`,
   `{"a":1}`), otherwise used as a string. `--global` overrides `globals.json`
-  (handy for secrets or per-environment URLs).
+  (handy for secrets or per-environment URLs) and, in workspace mode, has the
+  highest precedence.
 * `--verbose` logs each request and status on stderr. Values of `Authorization`,
   `Cookie` (and their proxy/set variants) headers are masked as `***`. URLs are
   logged as written, so avoid secrets in query strings.
@@ -158,6 +170,61 @@ cargo run -p auto-post-cli -- run profile --dir examples/basic \
 `examples/basic` shows globals, locals, a nested workflow (`profile` calls
 `login`), `set_global` to share the login token, and a 401 recovery that re-runs
 `login` and retries `get_profile`.
+
+## Multi-service workspaces
+
+A workspace file, `auto-post.workspace.json`, groups several auto-post project
+directories under service names:
+
+```json
+{
+  "version": 1,
+  "services": [
+    { "name": "auth", "path": "../auth", "hue": 265 },
+    { "name": "orders", "path": "../orders", "hue": 195, "enabled": false }
+  ],
+  "globals": { "base_url": "https://api.example.com" },
+  "environments": { "dev": { "base_url": "http://localhost:3000" } },
+  "defaultEnvironment": "dev",
+  "overrides": {
+    "orders": {
+      "globals": { "page_size": 50 },
+      "environments": { "dev": { "base_url": "http://localhost:4000" } }
+    }
+  }
+}
+```
+
+`version` must be `1` and unknown keys are rejected. Each service `name` is
+unique and matches `[A-Za-z0-9][A-Za-z0-9_-]*` (no `:`); `path` is relative to
+the workspace file (`..` is allowed, absolute paths are rejected) and must be
+an auto-post project with `requests/` and `workflows/`. `hue` is 0-359 and
+`enabled` defaults to `true` (disabled services stay listed but cannot be
+targeted). `overrides` keys must name known services/environments, and
+`defaultEnvironment` a known environment.
+
+A run's initial globals are layered low to high: workspace `globals`; the
+service's own `globals.json`; `overrides.<service>.globals`;
+`environments.<env>` (`--env`, else `defaultEnvironment`);
+`overrides.<service>.environments.<env>`; CLI `--global`. An unknown service,
+disabled service or unknown environment is an error. During a run the globals
+map is shared mutably by cross-service calls; a target service's `globals.json`
+is not re-merged mid-run, and requests still see only `inputs`.
+
+Step `request`, `workflow` and `on_status.<code>.run` references may be
+qualified as `service:name` (split on the first `:`; an unqualified name stays
+in the current service, and a service may qualify itself). Exact broken-ref
+messages are `unknown service "auth" in reference "auth:login"`,
+`service "auth" is disabled (reference "auth:login")`,
+`unknown request "login" in service "auth"` and
+`unknown workflow "login" in service "auth"`. Broken references and
+workspace-wide workflow cycles are problems, not load failures: `validate
+--workspace` reports them, and a run fails when it reaches the offending step.
+
+```
+auto-post validate --workspace auto-post.workspace.json
+auto-post run main --workspace auto-post.workspace.json --service orders --env dev
+```
 
 ## Postman-compatible collections
 

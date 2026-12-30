@@ -61,8 +61,8 @@ where
 async fn dispatch(cli: Cli, out: &mut dyn Write) -> Result<u8, error::CliError> {
     match cli.command {
         Command::Validate(args) => {
-            commands::validate(&args, out)?;
-            Ok(EXIT_OK)
+            let passed = commands::validate(&args, out)?;
+            Ok(if passed { EXIT_OK } else { EXIT_FAILURE })
         }
         Command::Run(args) => {
             let client = ReqwestClient::default();

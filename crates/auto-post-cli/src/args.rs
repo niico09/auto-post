@@ -15,7 +15,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Load a project and check all manifests; prints OK or the first error.
+    /// Load a project or workspace and check all manifests; prints OK or the
+    /// structured problems.
     Validate(ValidateArgs),
     /// Run a workflow and print its outputs as pretty JSON on stdout.
     Run(RunArgs),
@@ -74,8 +75,13 @@ pub struct CollectionExportArgs {
 #[derive(Debug, Args)]
 pub struct ValidateArgs {
     /// Project directory (contains requests/, workflows/, globals.json).
-    #[arg(long, default_value = ".")]
-    pub dir: PathBuf,
+    /// Defaults to the current directory.
+    #[arg(long, value_name = "DIR", conflicts_with = "workspace")]
+    pub dir: Option<PathBuf>,
+    /// Workspace file (`auto-post.workspace.json`). Prints structured problems
+    /// and exits non-zero when there are any.
+    #[arg(long, value_name = "FILE")]
+    pub workspace: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -83,8 +89,20 @@ pub struct RunArgs {
     /// Name of the workflow to run (file stem in workflows/).
     pub workflow: String,
     /// Project directory (contains requests/, workflows/, globals.json).
-    #[arg(long, default_value = ".")]
-    pub dir: PathBuf,
+    /// Defaults to the current directory. Cannot be combined with
+    /// `--workspace`.
+    #[arg(long, value_name = "DIR", conflicts_with = "workspace")]
+    pub dir: Option<PathBuf>,
+    /// Workspace file (`auto-post.workspace.json`). Requires `--service`.
+    #[arg(long, value_name = "FILE", requires = "service")]
+    pub workspace: Option<PathBuf>,
+    /// Entry service name in workspace mode. Requires `--workspace`.
+    #[arg(long, value_name = "NAME", requires = "workspace")]
+    pub service: Option<String>,
+    /// Workspace environment name. Requires `--workspace`; defaults to the
+    /// workspace's `defaultEnvironment` when set.
+    #[arg(long, value_name = "NAME", requires = "workspace")]
+    pub env: Option<String>,
     /// Workflow input, `KEY=VALUE`. Repeatable. VALUE is parsed as JSON when
     /// valid, otherwise used as a string.
     #[arg(long = "input", value_name = "KEY=VALUE", value_parser = parse_key_value)]
@@ -166,6 +184,9 @@ mod tests {
             panic!("expected run");
         };
         assert_eq!(run.workflow, "profile");
+        assert_eq!(run.dir, Some(PathBuf::from("p")));
+        assert_eq!(run.workspace, None);
+        assert_eq!(run.service, None);
         assert_eq!(run.inputs.len(), 1);
         assert_eq!(run.globals[0].key, "g");
         assert!(run.verbose);
@@ -174,6 +195,77 @@ mod tests {
     #[test]
     fn run_requires_a_workflow_name() {
         assert!(Cli::try_parse_from(["auto-post", "run"]).is_err());
+    }
+
+    #[test]
+    fn parses_workspace_validate_and_run_commands() {
+        let cli = Cli::try_parse_from([
+            "auto-post",
+            "validate",
+            "--workspace",
+            "auto-post.workspace.json",
+        ])
+        .unwrap();
+        let Command::Validate(validate) = cli.command else {
+            panic!("expected validate");
+        };
+        assert_eq!(
+            validate.workspace,
+            Some(PathBuf::from("auto-post.workspace.json"))
+        );
+        assert_eq!(validate.dir, None);
+
+        let cli = Cli::try_parse_from([
+            "auto-post",
+            "run",
+            "main",
+            "--workspace",
+            "auto-post.workspace.json",
+            "--service",
+            "orders",
+            "--env",
+            "dev",
+        ])
+        .unwrap();
+        let Command::Run(run) = cli.command else {
+            panic!("expected run");
+        };
+        assert_eq!(
+            run.workspace,
+            Some(PathBuf::from("auto-post.workspace.json"))
+        );
+        assert_eq!(run.service.as_deref(), Some("orders"));
+        assert_eq!(run.env.as_deref(), Some("dev"));
+    }
+
+    #[test]
+    fn rejects_conflicting_or_incomplete_workspace_flags() {
+        assert!(Cli::try_parse_from([
+            "auto-post",
+            "validate",
+            "--dir",
+            "p",
+            "--workspace",
+            "w.json"
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from([
+            "auto-post",
+            "run",
+            "main",
+            "--dir",
+            "p",
+            "--workspace",
+            "w.json",
+            "--service",
+            "orders"
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from(["auto-post", "run", "main", "--env", "dev"]).is_err());
+        assert!(Cli::try_parse_from(["auto-post", "run", "main", "--service", "orders"]).is_err());
+        assert!(
+            Cli::try_parse_from(["auto-post", "run", "main", "--workspace", "w.json"]).is_err()
+        );
     }
 
     #[test]

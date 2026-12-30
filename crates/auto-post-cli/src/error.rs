@@ -5,6 +5,7 @@ use auto_post_collection::error::{
 };
 use auto_post_core::manifest::ManifestError;
 use auto_post_core::runner::RunError;
+use auto_post_core::workspace::WorkspaceError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -13,6 +14,10 @@ pub enum CliError {
     Manifest(#[from] ManifestError),
     #[error("{0}")]
     Run(#[from] RunError),
+    #[error("{0}")]
+    Workspace(#[from] WorkspaceError),
+    #[error("--workspace requires --service")]
+    MissingService,
     #[error("cannot read `{path}`: {source}")]
     ReadFile {
         path: String,

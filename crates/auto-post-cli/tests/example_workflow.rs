@@ -71,7 +71,10 @@ impl HttpClient for FakeApi {
 fn run_args(globals: &[&str]) -> RunArgs {
     RunArgs {
         workflow: "profile".into(),
-        dir: example_dir(),
+        dir: Some(example_dir()),
+        workspace: None,
+        service: None,
+        env: None,
         inputs: vec![],
         globals: globals
             .iter()

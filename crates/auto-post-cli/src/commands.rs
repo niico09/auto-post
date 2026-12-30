@@ -2,25 +2,59 @@
 //! tested without a process or a network.
 
 use std::io::Write;
+use std::path::Path;
 
 use auto_post_core::http::HttpClient;
 use auto_post_core::manifest::{load_project, Project};
 use auto_post_core::runner::Runner;
+use auto_post_core::workspace::{load_workspace, WorkspaceProblem};
 use serde_json::{Map, Value};
 
 use crate::args::{KeyValue, RunArgs, ValidateArgs};
 use crate::error::CliError;
 
-/// Loads the project and reports `OK` with a summary on `out`.
-pub fn validate(args: &ValidateArgs, out: &mut dyn Write) -> Result<(), CliError> {
-    let project = load_project(&args.dir)?;
+/// Loads the project or workspace and writes a report on `out`. Returns
+/// whether validation passed (a workspace with problems returns `false`).
+pub fn validate(args: &ValidateArgs, out: &mut dyn Write) -> Result<bool, CliError> {
+    if let Some(path) = &args.workspace {
+        let workspace = load_workspace(path)?;
+        let problems = workspace.problems();
+        if problems.is_empty() {
+            writeln!(
+                out,
+                "OK: {} service(s), 0 problem(s)",
+                workspace.services().count()
+            )?;
+            return Ok(true);
+        }
+        for problem in problems {
+            writeln!(out, "{}", format_problem(problem))?;
+        }
+        return Ok(false);
+    }
+    let project = load_project(project_dir(args.dir.as_deref()))?;
     writeln!(
         out,
         "OK: {} request(s), {} workflow(s)",
         project.request_names().count(),
         project.workflow_names().count()
     )?;
-    Ok(())
+    Ok(true)
+}
+
+/// One structured workspace problem per line:
+/// `service[/workflow[/step]]: message`.
+fn format_problem(problem: &WorkspaceProblem) -> String {
+    let mut scope = problem.service.clone();
+    if let Some(workflow) = &problem.workflow {
+        scope.push('/');
+        scope.push_str(workflow);
+    }
+    if let Some(step) = &problem.step {
+        scope.push('/');
+        scope.push_str(step);
+    }
+    format!("{scope}: {}", problem.message)
 }
 
 /// Runs a workflow and writes its outputs as pretty JSON to `out`.
@@ -29,10 +63,25 @@ pub async fn run(
     http: &dyn HttpClient,
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
-    let project = load_project(&args.dir)?;
-    let outputs = execute(&project, args, http).await?;
+    let outputs = if let Some(path) = &args.workspace {
+        let workspace = load_workspace(path)?;
+        let service = args.service.as_deref().ok_or(CliError::MissingService)?;
+        let mut globals = workspace.initial_globals(service, args.env.as_deref())?;
+        globals.extend(to_map(&args.globals));
+        Runner::new_workspace(&workspace, service, http)
+            .run(&args.workflow, to_map(&args.inputs), &mut globals)
+            .await?
+    } else {
+        let project = load_project(project_dir(args.dir.as_deref()))?;
+        execute(&project, args, http).await?
+    };
     writeln!(out, "{}", serde_json::to_string_pretty(&outputs)?)?;
     Ok(())
+}
+
+/// `--dir` defaults to the current directory.
+fn project_dir(dir: Option<&Path>) -> &Path {
+    dir.unwrap_or(Path::new("."))
 }
 
 async fn execute(

@@ -63,6 +63,13 @@ impl Project {
         self.workflows.keys().map(String::as_str)
     }
 
+    /// Name and definition of every workflow, in name order.
+    pub fn workflows(&self) -> impl Iterator<Item = (&str, &Workflow)> {
+        self.workflows
+            .iter()
+            .map(|(name, workflow)| (name.as_str(), workflow))
+    }
+
     /// A copy of the globals declared in `globals.json`, to seed a run.
     pub fn initial_globals(&self) -> Map<String, Value> {
         self.globals.clone()

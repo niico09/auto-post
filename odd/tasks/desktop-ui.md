@@ -72,7 +72,7 @@ service map, first-run.
 | T1 | S1, S2, S3 | inline | done, verified (L8) | 674a55e, 282d00f, fe2503e, 2940796..ce83155 |
 | T2 | S4 (+S3) | inline | done, verified (L8) (no env selector / run history yet: no engine data) | e8e9abb, 95498b7, 53c27c9, bec173d |
 | T3a | S5 (core workspace + runner `service:name` refs + CLI workspace surface) | inline | done, verified (L9); flow-gated commit pending | — |
-| T3b | S5, S4 (Tauri `open_workspace` + desktop wiring) | inline | pending | — |
+| T3b | S5, S4 (Tauri `open_workspace` + desktop wiring) | inline | done, verified (L11); flow-gated commit pending | — |
 | T4 | S6 request editor + send | inline | pending | — |
 | T5 | S6 workflow builder | inline | pending | — |
 | T6 | S6 run view (needs structured run events in core) | inline | pending | — |
@@ -145,5 +145,38 @@ T3b: Tauri `open_workspace` command + shell wired to real workspace data (rail, 
   `cargo clippy --workspace --all-targets -- -D warnings` ok; `cargo test --workspace` 175 passed / 0
   failed (core 64, collection 74, cli 37: 11 unit + 5 cli + 9 collection + 3 example_workflow + 9
   workspace). Still uncommitted (flow gate).
-- Next: T3b — Tauri `open_workspace` command returning real engine data + shell wiring (rail, sidebar,
-  problems).
+- L11 (2026-12-30) T3b verified: Tauri `open_workspace(path)` loads the workspace file through
+  `auto_post_core::workspace::load_workspace` and returns `path`, services (`name`, `dir`, `hue`,
+  `enabled`, plus requests/workflows from `catalog::read_service`), workspace problems
+  (`service`, `workflow`, `step`, `message`), `environments` and `defaultEnvironment`; `open_service`
+  is unchanged and both commands are registered. Rust tests first: 3 new `workspace` tests over a
+  temp workspace fixture (services/problems/environments, non-file path, version load error) failed
+  RED at the stub (2/7), then 7/7 passed GREEN. Desktop wiring: `WorkspaceState` tracks workspace
+  metadata and active view (`files`/`problems`), `mapWorkspace` attaches workspace problems to their
+  owning service, `serviceHue`, `problemsByService` and `problemTarget` selectors added; the shell
+  loads/refreshes/persists a workspace (`auto-post.workspace`, picker in Welcome, sidebar toolbar and
+  palette), uses workspace hues for rail/sidebar/tabs/breadcrumb avatars and marks disabled services,
+  adds the Problems view grouped by service (every service listed, explicit "No problems", jump to
+  the offending workflow), and palette service groups/commands use workspace data; the TopBar
+  Validate button revalidates the workspace when one is open. Tests first for mapping/selectors/
+  shell. Evidence: desktop `pnpm test` 43 passed (3 files), `pnpm build` ok, `pnpm lint` (oxlint) same
+  2 pre-existing `react(only-export-components)` warnings (PreferencesContext, WorkspaceContext);
+  src-tauri `cargo fmt --check` ok, `cargo clippy --all-targets -- -D warnings` ok, `cargo test`
+  7 passed; root `cargo fmt --all --check` ok, `cargo clippy --workspace --all-targets -- -D warnings`
+  ok, `cargo test --workspace` 175 passed (core 64, collection 74, cli 37). No deviation from the
+  task. Commit pending per L3 / herdr-flow: no commit until
+  `herdr-flow gate auto-post@feat/desktop-ui-part26` returns 0; the diff also holds this task
+  document update.
+- L12 (2026-12-30) T3b round 1 QA/review fixes applied: added reducer tests for surviving
+  tabs/layout and `workspaceCleared` plus a Validate-with-workspace AppShell test; ProblemsView
+  Jump buttons now include step and problem index in `aria-label`; `FileView` passes the workspace
+  hue to its avatar; validation action extracted to shared `useValidate` hook used by TopBar and
+  ProblemsView; `problemTarget` now resolves from the given `ServiceSummary` instead of a global
+  name lookup; renamed the local problems map in `mapWorkspace`; extracted `resolve_existing` in
+  src-tauri `lib.rs`; AppShell tests reuse `fakeGateway` overrides; removed unused `.filters` CSS.
+  Evidence: desktop `pnpm test` 46 passed (3 files), `pnpm build` ok, `pnpm lint` same 2
+  pre-existing `only-export-components` warnings; src-tauri `cargo fmt --check` ok,
+  `cargo clippy --all-targets -- -D warnings` ok, `cargo test` 7 passed; root `cargo fmt --all
+  --check` ok, `cargo clippy --workspace --all-targets -- -D warnings` ok, `cargo test --workspace`
+  175 passed. No deviation from the task. Commit remains pending per L3 / herdr-flow.
+- Next: T4 — S6 request editor + send.

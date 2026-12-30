@@ -17,9 +17,10 @@ export function EditorTabs() {
           const hit = resolveFile(state.services, ref)
           const name = hit?.entry.name ?? ref.file
           const service = hit?.service.name ?? ''
+          const hue = hit?.service.hue
           const active = state.activeTab === key
           return (
-            <div key={key} className="etab" data-active={active || undefined} style={serviceStyle(service)}>
+            <div key={key} className="etab" data-active={active || undefined} style={serviceStyle(service, hue)}>
               <button
                 role="tab"
                 aria-selected={active}
@@ -27,7 +28,7 @@ export function EditorTabs() {
                 title={`${service} / ${ref.file}`}
                 onClick={() => dispatch({ type: 'tabActivated', key })}
               >
-                {service ? <ServiceAvatar name={service} size="xs" /> : <FileJson className="ico" aria-hidden="true" />}
+                {service ? <ServiceAvatar name={service} hue={hue} size="xs" /> : <FileJson className="ico" aria-hidden="true" />}
                 <span className="nm">{name}</span>
                 <span className="sr-only">in {service}</span>
               </button>

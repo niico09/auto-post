@@ -1,5 +1,4 @@
 import { Check, ChevronRight, Loader2, Rows3, Search, Sun, Waves, X } from 'lucide-react'
-import { useState } from 'react'
 import { cn } from '../lib/cn'
 import { plural } from '../lib/plural'
 import { usePreferences } from '../preferences/PreferencesContext'
@@ -7,6 +6,7 @@ import { activeFile, totalProblems } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { Logo } from './Logo'
 import { ServiceAvatar } from './identity'
+import { useValidate } from './useValidate'
 
 interface TopBarProps {
   onOpenPalette(): void
@@ -43,7 +43,7 @@ function Breadcrumb() {
         <>
           <ChevronRight className="ico sep" aria-hidden="true" />
           <span className="crumb">
-            <ServiceAvatar name={here.service.name} size="xs" />
+            <ServiceAvatar name={here.service.name} hue={here.service.hue} size="xs" />
             {here.service.name}
           </span>
           <ChevronRight className="ico sep" aria-hidden="true" />
@@ -55,24 +55,16 @@ function Breadcrumb() {
 }
 
 function ValidateButton({ announce }: { announce(message: string, busy?: boolean): void }) {
-  const { state, revalidate } = useWorkspace()
-  const [busy, setBusy] = useState(false)
+  const { state } = useWorkspace()
+  const { busy, validate } = useValidate(announce)
   const problems = totalProblems(state.services)
   const empty = state.services.length === 0
-
-  async function run() {
-    setBusy(true)
-    announce('Validating every service…', true)
-    await revalidate()
-    setBusy(false)
-    announce('Validation finished.')
-  }
 
   return (
     <button
       className={cn('btn', !busy && !empty && (problems ? 'is-err' : 'is-ok'))}
       id="validate-btn"
-      onClick={run}
+      onClick={() => void validate()}
       disabled={busy || empty}
       aria-describedby="validate-desc"
     >
@@ -87,7 +79,7 @@ function ValidateButton({ announce }: { announce(message: string, busy?: boolean
           <><Check className="ico" aria-hidden="true" />Valid</>
         )}
       </span>
-      <span className="sr-only" id="validate-desc">Re-reads and validates every open service.</span>
+      <span className="sr-only" id="validate-desc">Re-reads and validates the workspace or every open service.</span>
     </button>
   )
 }

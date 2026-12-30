@@ -1,5 +1,5 @@
 import { Command } from 'cmdk'
-import { Crosshair, FolderPlus, Search } from 'lucide-react'
+import { AlertTriangle, Crosshair, FolderOpen, FolderPlus, Search } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import { orderedServices } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
@@ -15,7 +15,7 @@ interface CommandPaletteProps {
 
 /** Ctrl+K: files and commands across every service. Ctrl+P: files only. */
 export function CommandPalette({ open, mode, onOpenChange }: CommandPaletteProps) {
-  const { state, dispatch, addServiceFolder } = useWorkspace()
+  const { state, dispatch, addServiceFolder, openWorkspaceFile } = useWorkspace()
   const services = orderedServices(state)
   const close = () => onOpenChange(false)
   const run = (action: () => void) => () => {
@@ -40,7 +40,13 @@ export function CommandPalette({ open, mode, onOpenChange }: CommandPaletteProps
               {services.map((s) => (
                 <Command.Group
                   key={s.dir}
-                  heading={<><ServiceAvatar name={s.name} size="xs" />{s.name}</>}
+                  heading={
+                    <>
+                      <ServiceAvatar name={s.name} hue={s.hue} size="xs" />
+                      {s.name}
+                      {s.enabled === false ? ' (disabled)' : ''}
+                    </>
+                  }
                 >
                   {s.requests.map((r) => (
                     <Command.Item
@@ -68,6 +74,12 @@ export function CommandPalette({ open, mode, onOpenChange }: CommandPaletteProps
               ))}
               {mode === 'all' && (
                 <Command.Group heading="Commands">
+                  <Command.Item value="show problems" onSelect={run(() => dispatch({ type: 'viewChanged', view: 'problems' }))}>
+                    <AlertTriangle className="ico" aria-hidden="true" />Show problems
+                  </Command.Item>
+                  <Command.Item value="open workspace file" onSelect={run(() => void openWorkspaceFile())}>
+                    <FolderOpen className="ico" aria-hidden="true" />Open workspace file…
+                  </Command.Item>
                   <Command.Item value="add service folder" onSelect={run(() => void addServiceFolder())}>
                     <FolderPlus className="ico" aria-hidden="true" />Add service folder…
                   </Command.Item>

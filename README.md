@@ -460,11 +460,22 @@ so `cargo test --workspace` never builds WebKit or needs the frontend.
 Its look follows the approved prototype in `design/prototype/`
 (`auto-post-shell.html`).
 
-Today the app can add project folders as services. It lists every service in
-the sidebar and the service rail, opens files from any service in editor tabs,
-and searches everything from the palette. It shows the engine's validation
-problems per service. Editing, sending requests and running workflows are not
-built yet.
+Today the app can add project folders as services or open a multi-service
+workspace. It lists every service in the sidebar and the service rail, opens
+files from any service in editor tabs, and searches everything from the palette.
+It shows the engine's validation problems per service.
+
+Request files open in a request editor: edit the method, URL, headers, JSON
+body, input defaults and output extractors, with `{{inputs.*}}` templates
+highlighted. `Save` (`Ctrl+S`) validates the manifest through the engine and
+writes the file; invalid edits and unknown fields are refused. `Send`
+(`Ctrl+Enter`) executes the request through `auto-post-core` using the
+service/workspace globals (including the resolved `base_url`) and the current
+input values; required inputs without a value are prompted first. The response
+panel shows status, duration, size, headers (credential headers masked) and a
+JSON body tree where selecting any value proposes an extractor `$.path` that is
+appended to the request outputs and persisted on save. The workflow builder and
+run view are not built yet.
 
 Requirements: Rust, Node.js with pnpm, and the
 [Tauri system dependencies](https://tauri.app/start/prerequisites/) (WebKitGTK
@@ -480,12 +491,13 @@ cd src-tauri && cargo test
 ```
 
 Keyboard: `Ctrl+K` search everything, `Ctrl+P` go to file, `Alt+1..9` switch
-service, `/` filter the sidebar, `Ctrl+W` close tab.
+service, `/` filter the sidebar, `Ctrl+W` close tab, `Ctrl+S` save the request,
+`Ctrl+Enter` send the request.
 
 ## Roadmap
 
-* Desktop app: request editor and send, workflow builder, run view, globals
-  and environments, service map (see `odd/tasks/desktop-ui.md`).
+* Desktop app: workflow builder, run view, globals and environments, service
+  map (see `odd/tasks/desktop-ui.md`).
 * Structured run events (per step, per recovery) instead of request-level
   logging.
 * More recovery actions beyond `retry`, and non-JSON bodies.

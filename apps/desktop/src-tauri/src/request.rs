@@ -3,15 +3,20 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use auto_post_core::http::{ReqwestClient, mask_header_value};
-use auto_post_core::manifest::{Project, RequestDef, Workflow};
+use auto_post_core::manifest::{Project, RequestDef};
 use auto_post_core::runner::send_request as send_core_request;
-use auto_post_core::workspace::{GlobalSource, ResolvedGlobal, load_workspace};
+use auto_post_core::workspace::{GlobalSource, ResolvedGlobal};
 use serde::Serialize;
 use serde_json::{Map, Value};
+
+use crate::service::{
+    load_service_parts, load_workspace_for_service, read_globals_file, relative,
+    resolve_manifest_file, resolve_service_dir, stem,
+};
 
 /// A request file as the editor loads it, plus the resolved `base_url` the
 /// prototype shows next to the inputs.
@@ -155,17 +160,9 @@ fn document(
     }
 }
 
-fn resolve_service_dir(dir: &str) -> Result<PathBuf, String> {
-    let path = fs::canonicalize(dir).map_err(|err| format!("cannot resolve `{dir}`: {err}"))?;
-    if !path.is_dir() {
-        return Err(format!("`{dir}` is not a directory"));
-    }
-    Ok(path)
-}
-
 fn resolve_request_path(service_dir: &str, file: &str) -> Result<(PathBuf, PathBuf), String> {
     let dir = resolve_service_dir(service_dir)?;
-    let path = resolve_request_file(&dir, file)?;
+    let path = resolve_manifest_file(&dir, "requests", file, "request")?;
     Ok((dir, path))
 }
 
@@ -183,52 +180,6 @@ fn resolve_request_target(
 fn parse_request_def(file: &str, request: &Value) -> Result<RequestDef, String> {
     serde_json::from_value(request.clone())
         .map_err(|err| format!("invalid request `{file}`: {err}"))
-}
-
-/// Resolves `requests/<name>.json` inside the service directory, rejecting
-/// absolute paths, `..` and symlinks anywhere on the path.
-fn resolve_request_file(service_dir: &Path, file: &str) -> Result<PathBuf, String> {
-    let rel = Path::new(file);
-    let components: Vec<_> = rel.components().collect();
-    let safe = !rel.is_absolute()
-        && components.len() == 2
-        && components
-            .iter()
-            .all(|component| matches!(component, Component::Normal(_)));
-    if !safe || rel.parent() != Some(Path::new("requests")) {
-        return Err(format!("invalid request file `{file}`"));
-    }
-    if rel.extension().and_then(|ext| ext.to_str()) != Some("json") {
-        return Err(format!("invalid request file `{file}`"));
-    }
-    let Some(file_name) = rel.file_name() else {
-        return Err(format!("invalid request file `{file}`"));
-    };
-    let requests_dir = service_dir.join("requests");
-    let requests_meta = fs::symlink_metadata(&requests_dir)
-        .map_err(|err| format!("cannot resolve request `{file}`: {err}"))?;
-    if requests_meta.file_type().is_symlink() || !requests_meta.is_dir() {
-        return Err(format!("invalid request file `{file}`"));
-    }
-    let path = requests_dir.join(file_name);
-    let meta = fs::symlink_metadata(&path)
-        .map_err(|err| format!("cannot resolve request `{file}`: {err}"))?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(format!("invalid request file `{file}`"));
-    }
-    let canonical_requests = fs::canonicalize(&requests_dir)
-        .map_err(|err| format!("cannot resolve request `{file}`: {err}"))?;
-    if canonical_requests != requests_dir {
-        return Err(format!("invalid request file `{file}`"));
-    }
-    let canonical =
-        fs::canonicalize(&path).map_err(|err| format!("cannot resolve request `{file}`: {err}"))?;
-    if canonical.parent() != Some(canonical_requests.as_path())
-        || canonical.file_name() != Some(file_name)
-    {
-        return Err(format!("invalid request file `{file}`"));
-    }
-    Ok(canonical)
 }
 
 /// Declared inputs the standalone send fills from globals when the caller did
@@ -253,31 +204,21 @@ fn resolve_globals(
     workspace: Option<&str>,
 ) -> Result<(Map<String, Value>, BaseUrlInfo), String> {
     if let Some(workspace_file) = workspace {
-        let path = fs::canonicalize(workspace_file)
-            .map_err(|err| format!("cannot resolve `{workspace_file}`: {err}"))?;
-        if !path.is_file() {
-            return Err(format!("`{workspace_file}` is not a file"));
-        }
-        let workspace = load_workspace(&path).map_err(|err| err.to_string())?;
-        let service = workspace
-            .services()
-            .find(|service| {
-                fs::canonicalize(service.dir())
-                    .map(|dir| dir == service_dir)
-                    .unwrap_or(false)
-            })
-            .ok_or_else(|| {
-                format!(
-                    "service `{}` is not part of workspace `{}`",
-                    service_dir.display(),
-                    path.display()
-                )
-            })?;
-        let globals = workspace
-            .initial_globals(service.name(), None)
+        let loaded = load_workspace_for_service(workspace_file, service_dir)?;
+        let Some(service_name) = loaded.service_name else {
+            return Err(format!(
+                "service `{}` is not part of workspace `{}`",
+                service_dir.display(),
+                loaded.path.display()
+            ));
+        };
+        let globals = loaded
+            .workspace
+            .initial_globals(&service_name, None)
             .map_err(|err| err.to_string())?;
-        let resolved = workspace
-            .resolve_global(service.name(), None, "base_url")
+        let resolved = loaded
+            .workspace
+            .resolve_global(&service_name, None, "base_url")
             .map_err(|err| err.to_string())?;
         return Ok((globals, base_url_info(resolved)));
     }
@@ -312,20 +253,6 @@ fn base_url_info(resolved: Option<ResolvedGlobal>) -> BaseUrlInfo {
     }
 }
 
-fn read_globals_file(path: &Path) -> Result<Map<String, Value>, String> {
-    if !path.exists() {
-        return Ok(Map::new());
-    }
-    let text = fs::read_to_string(path)
-        .map_err(|err| format!("cannot read `{}`: {err}", path.display()))?;
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|err| format!("invalid JSON in `{}`: {err}", path.display()))?;
-    match value {
-        Value::Object(map) => Ok(map),
-        _ => Err(format!("`{}` must contain a JSON object", path.display())),
-    }
-}
-
 fn stringify(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -351,36 +278,7 @@ fn validate_in_project(
     if name.contains(':') {
         return Err("request and workflow names must not contain `:`".to_owned());
     }
-    let mut requests = BTreeMap::new();
-    let target_file = format!("{name}.json");
-    for path in list_json(&service_dir.join("requests"))? {
-        let stem = stem(&path);
-        let def = if path.file_name().and_then(|f| f.to_str()) == Some(target_file.as_str()) {
-            def.clone()
-        } else {
-            parse_file::<RequestDef>(&path)?
-        };
-        if stem.contains(':') {
-            return Err(format!(
-                "`{}`: request and workflow names must not contain `:`",
-                path.display()
-            ));
-        }
-        requests.insert(stem, def);
-    }
-    requests.insert(name.to_owned(), def.clone());
-    let mut workflows = BTreeMap::new();
-    for path in list_json(&service_dir.join("workflows"))? {
-        let stem = stem(&path);
-        if stem.contains(':') {
-            return Err(format!(
-                "`{}`: request and workflow names must not contain `:`",
-                path.display()
-            ));
-        }
-        workflows.insert(stem, parse_file::<Workflow>(&path)?);
-    }
-    let globals = read_globals_file(&service_dir.join("globals.json"))?;
+    let (requests, workflows, globals) = load_service_parts(service_dir, Some((name, def)), None)?;
     let result = match mode {
         ValidationMode::Workspace => {
             Project::from_parts_with_external_refs(requests, workflows, globals)
@@ -388,41 +286,6 @@ fn validate_in_project(
         ValidationMode::Local => Project::from_parts(requests, workflows, globals),
     };
     result.map(|_| ()).map_err(|err| err.to_string())
-}
-
-fn parse_file<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|err| format!("cannot read `{}`: {err}", path.display()))?;
-    serde_json::from_str(&text).map_err(|err| format!("invalid `{}`: {err}", path.display()))
-}
-
-fn list_json(folder: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut files = Vec::new();
-    let entries =
-        fs::read_dir(folder).map_err(|err| format!("cannot read `{}`: {err}", folder.display()))?;
-    for entry in entries {
-        let path = entry
-            .map_err(|err| format!("cannot read `{}`: {err}", folder.display()))?
-            .path();
-        if path.is_file() && path.extension().is_some_and(|ext| ext == "json") {
-            files.push(path);
-        }
-    }
-    files.sort();
-    Ok(files)
-}
-
-fn stem(path: &Path) -> String {
-    path.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-fn relative(root: &Path, file: &Path) -> String {
-    file.strip_prefix(root)
-        .unwrap_or(file)
-        .to_string_lossy()
-        .replace('\\', "/")
 }
 
 #[cfg(test)]

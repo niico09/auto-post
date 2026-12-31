@@ -14,4 +14,6 @@ pub use project::Project;
 pub(crate) use validation::{
     split_qualified, validate_workflow, ResolveError, TargetKind, TargetResolver,
 };
-pub use validation::{ReferenceError, ValidationError};
+pub use validation::{
+    validate_parts, ManifestProblem, ProblemKind, ReferenceError, ValidationError,
+};

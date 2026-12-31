@@ -21,6 +21,7 @@ use thiserror::Error;
 
 use crate::manifest::{
     load_project_with_external_refs, split_qualified, ManifestError, Project, ReferenceError,
+    Workflow,
 };
 
 pub use validate::WorkspaceProblem;
@@ -204,6 +205,19 @@ impl Workspace {
     /// similar inconsistencies. They do not block loading.
     pub fn problems(&self) -> &[WorkspaceProblem] {
         &self.problems
+    }
+
+    /// Validates a candidate workflow as if it replaced `workflow_name` in
+    /// `service`, without writing to disk. Runs the same cross-service,
+    /// binding and cycle checks as [`Workspace::problems`] with the candidate
+    /// substituted for the on-disk definition.
+    pub fn validate_workflow_candidate(
+        &self,
+        service: &str,
+        workflow_name: &str,
+        workflow: &Workflow,
+    ) -> Vec<WorkspaceProblem> {
+        validate::validate_candidate(self, service, workflow_name, workflow)
     }
 
     /// Seeds the globals of a run of `service`, layering (low -> high):

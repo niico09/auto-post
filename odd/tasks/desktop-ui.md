@@ -73,7 +73,7 @@ service map, first-run.
 | T2 | S4 (+S3) | inline | done, verified (L8) (no env selector / run history yet: no engine data) | e8e9abb, 95498b7, 53c27c9, bec173d |
 | T3a | S5 (core workspace + runner `service:name` refs + CLI workspace surface) | inline | done, verified (L9); flow-gated commit pending | — |
 | T3b | S5, S4 (Tauri `open_workspace` + desktop wiring) | inline | done, verified (L11); flow-gated commit pending | — |
-| T4 | S6 request editor + send | inline | pending | — |
+| T4 | S6 request editor + send | inline | done, verified (L13); flow-gated commit pending | — |
 | T5 | S6 workflow builder | inline | pending | — |
 | T6 | S6 run view (needs structured run events in core) | inline | pending | — |
 | T7 | S6 globals/envs, problems, service map, first-run | inline | pending | — |
@@ -179,4 +179,51 @@ T3b: Tauri `open_workspace` command + shell wired to real workspace data (rail, 
   `cargo clippy --all-targets -- -D warnings` ok, `cargo test` 7 passed; root `cargo fmt --all
   --check` ok, `cargo clippy --workspace --all-targets -- -D warnings` ok, `cargo test --workspace`
   175 passed. No deviation from the task. Commit remains pending per L3 / herdr-flow.
-- Next: T4 — S6 request editor + send.
+- L13 (2026-08-27) T4 verified: `RequestEditor` replaces the read-only placeholder for
+  request files. Editor: method/URL/headers/body/inputs defaults/outputs, template
+  highlighting (`{{inputs.*}}`), resolved `base_url` value+source from service/workspace
+  globals, Save (`Ctrl+S`) validates the candidate with `RequestDef` (unknown fields
+  rejected) plus project workflow bindings before writing and confines paths to
+  `requests/<name>.json`; file problems come from the engine's service problems/reload.
+  Send (`Ctrl+Enter`) prompts missing required inputs (except `base_url` satisfied by the
+  global), calls new Tauri `send_request` which resolves service/workspace globals and
+  runs the current definition through new core `runner::send_request` /
+  `Runner::send_request`; response panel has status pill, ms, bytes, Body JSON tree
+  (every leaf button → extractor `$.path` with name → outputs, persisted on Save),
+  Headers tab with credential headers masked, Sending… state, controlled validation and
+  transport errors. Gateway: `readRequest`/`saveRequest`/`sendRequest` added to
+  `WorkspaceGateway` + `tauriGateway`; Tauri commands `read_request`, `save_request`,
+  `send_request`; core `Workspace::resolve_global` for the base_url source. Tests first
+  where practical: desktop `pnpm test` 62 passed (6 files; +16 new editor/selector/
+  gateway/component tests), `pnpm build` ok, `pnpm lint` same 2 pre-existing
+  `react(only-export-components)` warnings (PreferencesContext, WorkspaceContext);
+  src-tauri `cargo fmt --check` ok, `cargo clippy --all-targets -- -D warnings` ok,
+  `cargo test` 14 passed (+7 request read/save/send/path/workspace tests with a local
+  test server, no public network); root `cargo fmt --all --check` ok,
+  `cargo clippy --workspace --all-targets -- -D warnings` ok, `cargo test --workspace`
+  178 passed (core 67, collection 74, cli 37). README updated (request editor, Ctrl+S,
+  Ctrl+Enter, roadmap). Design/security decisions recorded outside the repo in the flow
+  implementation notes. Tauri app not launched interactively. Commit pending per L3 /
+  herdr-flow: no commit until the flow gate for this worktree returns 0; the diff also
+  holds this task document update.
+- L14 (2026-08-27) T4 round 1 QA/review fixes applied: POST/PUT/PATCH with empty
+  `bodyText` now serialize without `body` (round-trip test added); Send filters
+  `inputValues` to declared inputs (`declaredInputValues`) and editing the draft clears an
+  open prompt (send -> edit inputs -> send test added); Tauri `read_request` exposes
+  `injectedInputs` from the same helper `send_request` uses and `missingInputs` consumes it;
+  `resolve_request_file` rejects symlinks on `requests` and the file and requires canonical
+  parent `requests/` plus matching file name (read/save symlink tests added); `save_request`
+  resolves globals before writing (failed-save test leaves original unchanged); core
+  `Workspace::initial_globals`/`resolve_global` share one ordered `global_layers` helper;
+  `request.rs` deduplicates target resolution (`resolve_request_target`) and uses a
+  `ValidationMode` enum; `RequestEditor` split into sibling `Tabs`, `HeadersPanel`,
+  `BodyPanel`, `InputsPanel`, `OutputsPanel`, `InputPrompt`, `ResponsePanel` components
+  with pure draft mutation helpers in `editor.ts`; dead UI `maskHeaderValue` removed (gateway
+  masks response headers), `identity`/`serviceStyle` moved to `src/shared`, unused
+  `.tab-ink`/`.masked` CSS removed. Evidence: desktop `pnpm test` 65 passed (6 files),
+  `pnpm build` ok, `pnpm lint` same 2 pre-existing warnings; src-tauri `cargo fmt --check`
+  ok, `cargo clippy --all-targets -- -D warnings` ok, `cargo test` 16 passed; root
+  `cargo fmt --all --check` ok, `cargo clippy --workspace --all-targets -- -D warnings` ok,
+  `cargo test --workspace` 178 passed (core 67, collection 74, cli 37). Still uncommitted
+  per L3 / herdr-flow gate.
+- Next: T5 — S6 workflow builder.

@@ -422,3 +422,268 @@ fn local_cycles_within_a_service_are_problems_not_load_failures() {
         "workflow cycle detected: auth:a -> auth:b -> auth:a"
     );
 }
+
+fn workflow(value: Value) -> Workflow {
+    serde_json::from_value(value).unwrap()
+}
+
+fn candidate_workspace(root: &Path) -> (Workspace, PathBuf, PathBuf) {
+    project(
+        root,
+        "auth",
+        &[
+            (
+                "requests/login.json",
+                r#"{"method":"POST","url":"http://a/login","inputs":{"who":{}}}"#,
+            ),
+            (
+                "workflows/refresh.json",
+                r#"{"steps":[
+                    {"id":"l","request":"login","with":{"who":"x"}},
+                    {"id":"call_main","workflow":"orders:main"}
+                ]}"#,
+            ),
+        ],
+    );
+    project(
+        root,
+        "orders",
+        &[
+            ("requests/ping.json", PING),
+            ("workflows/main.json", r#"{"steps":[]}"#),
+        ],
+    );
+    project(
+        root,
+        "legacy",
+        &[
+            ("requests/ping.json", PING),
+            ("workflows/noop.json", r#"{"steps":[]}"#),
+        ],
+    );
+    let file = workspace_file(
+        root,
+        json!({
+            "version": 1,
+            "services": [
+                {"name": "auth", "path": "auth", "hue": 0},
+                {"name": "orders", "path": "orders", "hue": 1},
+                {"name": "legacy", "path": "legacy", "hue": 2, "enabled": false}
+            ]
+        }),
+    );
+    let ws = load_workspace(&file).unwrap();
+    assert!(ws.problems().is_empty(), "{:?}", ws.problems());
+    (ws, root.join("orders"), root.join("auth"))
+}
+
+#[test]
+fn candidate_validation_collects_cross_service_and_binding_problems_without_writing() {
+    let root = tempfile::tempdir().unwrap();
+    let (ws, orders_dir, _) = candidate_workspace(root.path());
+    let candidate = workflow(json!({
+        "steps": [
+            {"id": "ghost_svc", "request": "billing:charge"},
+            {"id": "disabled_svc", "request": "legacy:ping"},
+            {"id": "ghost_req", "request": "auth:nope"},
+            {"id": "ghost_wf", "workflow": "auth:missing_wf"},
+            {"id": "missing", "request": "auth:login"},
+            {"id": "unknown", "request": "auth:login", "with": {"who": "x", "nope": 1}}
+        ]
+    }));
+
+    let problems = ws.validate_workflow_candidate("orders", "main", &candidate);
+    let summary: Vec<_> = problems
+        .iter()
+        .map(|p| {
+            (
+                p.service.as_str(),
+                p.workflow.as_deref(),
+                p.step.as_deref(),
+                p.message.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (
+                "orders",
+                Some("main"),
+                Some("ghost_svc"),
+                r#"unknown service "billing" in reference "billing:charge""#
+            ),
+            (
+                "orders",
+                Some("main"),
+                Some("disabled_svc"),
+                r#"service "legacy" is disabled (reference "legacy:ping")"#
+            ),
+            (
+                "orders",
+                Some("main"),
+                Some("ghost_req"),
+                r#"unknown request "nope" in service "auth""#
+            ),
+            (
+                "orders",
+                Some("main"),
+                Some("ghost_wf"),
+                r#"unknown workflow "missing_wf" in service "auth""#
+            ),
+            (
+                "orders",
+                Some("main"),
+                Some("missing"),
+                "workflow `main`, step `missing`: missing required input `who` of `auth:login`"
+            ),
+            (
+                "orders",
+                Some("main"),
+                Some("unknown"),
+                "workflow `main`, step `unknown`: `auth:login` declares no input `nope`"
+            ),
+        ]
+    );
+    assert!(ws.problems().is_empty());
+    assert_eq!(
+        fs::read_to_string(orders_dir.join("workflows/main.json")).unwrap(),
+        r#"{"steps":[]}"#
+    );
+}
+
+#[test]
+fn candidate_validation_checks_sibling_bindings_and_candidate_duplicate_step_ids() {
+    let root = tempfile::tempdir().unwrap();
+    let (ws, _, _) = candidate_workspace(root.path());
+    let candidate = workflow(json!({
+        "inputs": {"token": {}},
+        "steps": [
+            {"id": "dup", "request": "ping"},
+            {"id": "dup", "request": "ping"}
+        ]
+    }));
+
+    let problems = ws.validate_workflow_candidate("orders", "main", &candidate);
+    let summary: Vec<_> = problems
+        .iter()
+        .map(|p| {
+            (
+                p.service.as_str(),
+                p.workflow.as_deref(),
+                p.step.as_deref(),
+                p.message.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (
+                "auth",
+                Some("refresh"),
+                Some("call_main"),
+                "workflow `refresh`, step `call_main`: missing required input `token` of `orders:main`"
+            ),
+            (
+                "orders",
+                Some("main"),
+                Some("dup"),
+                "workflow `main`: duplicate step id `dup`"
+            ),
+        ]
+    );
+    assert_eq!(problems[0].reference.as_deref(), Some("orders:main"));
+    assert_eq!(problems[1].reference, None);
+}
+
+#[test]
+fn candidate_validation_detects_self_and_cross_service_cycles() {
+    let root = tempfile::tempdir().unwrap();
+    let (ws, _, _) = candidate_workspace(root.path());
+
+    let self_call = workflow(json!({"steps": [{"id": "s", "workflow": "main"}]}));
+    let problems = ws.validate_workflow_candidate("orders", "main", &self_call);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].service, "orders");
+    assert_eq!(problems[0].workflow.as_deref(), Some("main"));
+    assert_eq!(problems[0].step, None);
+    assert_eq!(
+        problems[0].message,
+        "workflow cycle detected: orders:main -> orders:main"
+    );
+
+    // `auth:refresh` calls `orders:main`, so calling it back closes a
+    // cross-service cycle.
+    let cross = workflow(json!({"steps": [{"id": "s", "workflow": "auth:refresh"}]}));
+    let problems = ws.validate_workflow_candidate("orders", "main", &cross);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].service, "auth");
+    assert_eq!(problems[0].workflow.as_deref(), Some("refresh"));
+    assert_eq!(problems[0].step, None);
+    assert_eq!(
+        problems[0].message,
+        "workflow cycle detected: auth:refresh -> orders:main -> auth:refresh"
+    );
+}
+
+#[test]
+fn candidate_validation_replaces_the_on_disk_definition_and_leaves_problems_untouched() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    project(
+        root,
+        "auth",
+        &[
+            ("requests/ping.json", PING),
+            (
+                "workflows/refresh.json",
+                r#"{"steps":[{"id":"m","workflow":"orders:main"}]}"#,
+            ),
+        ],
+    );
+    project(
+        root,
+        "orders",
+        &[
+            ("requests/ping.json", PING),
+            (
+                "workflows/main.json",
+                r#"{"steps":[{"id":"back","workflow":"auth:refresh"}]}"#,
+            ),
+        ],
+    );
+    let file = workspace_file(
+        root,
+        json!({
+            "version": 1,
+            "services": [
+                {"name": "auth", "path": "auth", "hue": 0},
+                {"name": "orders", "path": "orders", "hue": 1}
+            ]
+        }),
+    );
+    let ws = load_workspace(&file).unwrap();
+    let expected_cycle = "workflow cycle detected: auth:refresh -> orders:main -> auth:refresh";
+    assert_eq!(messages(&ws), vec![expected_cycle]);
+
+    let fixed = workflow(json!({"steps": []}));
+    assert!(ws
+        .validate_workflow_candidate("orders", "main", &fixed)
+        .is_empty());
+    assert_eq!(messages(&ws), vec![expected_cycle]);
+}
+
+#[test]
+fn candidate_validation_reports_an_unknown_service() {
+    let root = tempfile::tempdir().unwrap();
+    let (ws, _, _) = candidate_workspace(root.path());
+
+    let problems = ws.validate_workflow_candidate("ghost", "main", &workflow(json!({"steps": []})));
+
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].service, "ghost");
+    assert_eq!(problems[0].workflow.as_deref(), Some("main"));
+    assert_eq!(problems[0].step, None);
+    assert_eq!(problems[0].message, r#"unknown service "ghost""#);
+}

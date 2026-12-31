@@ -1,8 +1,8 @@
 import { FileJson, X } from 'lucide-react'
 import { resolveFile, tabKey } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
-import { ServiceAvatar } from './identity'
-import { serviceStyle } from './serviceStyle'
+import { ServiceAvatar } from '../shared/identity'
+import { serviceStyle } from '../shared/serviceStyle'
 
 /** Open files from any service side by side; the service color marks each tab. */
 export function EditorTabs() {

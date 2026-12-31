@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
+import type { RequestDefinition, RequestDocument, RequestResponse } from '../request/types'
 import type { WorkspaceGateway } from './gateway'
 import type { ServiceSummary, WorkspaceSummary } from './types'
 
@@ -20,4 +21,10 @@ export const tauriGateway: WorkspaceGateway = {
     })
     return typeof picked === 'string' ? picked : null
   },
+  readRequest: (serviceDir, file, workspace) =>
+    invoke<RequestDocument>('read_request', { serviceDir, file, workspace }),
+  saveRequest: (serviceDir, file, workspace, request: RequestDefinition) =>
+    invoke<RequestDocument>('save_request', { serviceDir, file, workspace, request }),
+  sendRequest: ({ serviceDir, file, workspace, request, inputs }) =>
+    invoke<RequestResponse>('send_request', { serviceDir, file, workspace, request, inputs }),
 }

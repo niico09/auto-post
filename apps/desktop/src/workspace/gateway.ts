@@ -1,3 +1,9 @@
+import type {
+  RequestDefinition,
+  RequestDocument,
+  RequestResponse,
+  SendRequestPayload,
+} from '../request/types'
 import type { ServiceSummary, WorkspaceSummary } from './types'
 
 /** Port to the backend. The UI depends on this, never on Tauri directly. */
@@ -8,4 +14,15 @@ export interface WorkspaceGateway {
   pickServiceFolder(): Promise<string | null>
   /** Asks the user for a workspace file; `null` when the dialog is cancelled. */
   pickWorkspaceFile(): Promise<string | null>
+  /** Loads one request file (and its resolved base_url) for the editor. */
+  readRequest(serviceDir: string, file: string, workspace: string | null): Promise<RequestDocument>
+  /** Validates and writes one request file; rejects invalid manifests. */
+  saveRequest(
+    serviceDir: string,
+    file: string,
+    workspace: string | null,
+    request: RequestDefinition,
+  ): Promise<RequestDocument>
+  /** Sends one request through the engine with globals and current inputs. */
+  sendRequest(payload: SendRequestPayload): Promise<RequestResponse>
 }

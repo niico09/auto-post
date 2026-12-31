@@ -4,7 +4,7 @@ import { App } from '../App'
 import { PreferencesProvider } from '../preferences/PreferencesContext'
 import type { WorkspaceGateway } from '../workspace/gateway'
 import type { ServiceSummary, WorkspaceSummary } from '../workspace/types'
-import { MethodBadge } from './identity'
+import { MethodBadge } from '../shared/identity'
 
 function service(name: string, problems = 0): ServiceSummary {
   return {
@@ -31,6 +31,30 @@ function fakeGateway(
     },
     pickServiceFolder: async () => null,
     pickWorkspaceFile: async () => null,
+    readRequest: async (serviceDir, file) => ({
+      name: file.replace(/^requests\//, '').replace(/\.json$/, ''),
+      file,
+      serviceDir,
+      request: { method: 'GET', url: '/x', headers: {}, inputs: {}, outputs: {} },
+      baseUrl: { value: null, source: null },
+      injectedInputs: [],
+    }),
+    saveRequest: async (serviceDir, file, _workspace, request) => ({
+      name: file.replace(/^requests\//, '').replace(/\.json$/, ''),
+      file,
+      serviceDir,
+      request,
+      baseUrl: { value: null, source: null },
+      injectedInputs: [],
+    }),
+    sendRequest: async () => ({
+      status: 200,
+      durationMs: 1,
+      sizeBytes: 2,
+      headers: {},
+      body: '{}',
+      json: {},
+    }),
     ...overrides,
   }
 }
@@ -216,10 +240,11 @@ describe('AppShell', () => {
 
     await user.click(screen.getByRole('button', { name: /auth_get/ }))
     await user.click(screen.getByRole('button', { name: /orders_flow/ }))
-    expect(screen.getAllByRole('tab')).toHaveLength(2)
+    const openTabs = () => within(screen.getByRole('tablist', { name: 'Open files' })).getAllByRole('tab')
+    expect(openTabs()).toHaveLength(2)
 
     await user.keyboard('{Control>}w{/Control}')
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['AUauth_getin auth'])
+    expect(openTabs().map((t) => t.textContent)).toEqual(['AUauth_getin auth'])
 
     await user.click(screen.getByRole('button', { name: 'Close auth_get' }))
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()

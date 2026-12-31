@@ -353,3 +353,176 @@ function nextRecoveryStatus(existing: Record<string, RecoveryPolicy>): string {
   return '401'
 }
 
+function defaultRecoveryRun(
+  doc: WorkflowDocument,
+  catalog: readonly WorkflowTarget[],
+): string {
+  const currentKey = `${doc.service}:${doc.name}`
+  const target = catalog.find(
+    (item) => item.kind === 'workflow' && `${item.service}:${item.name}` !== currentKey,
+  )
+  return target ? formatReference(target.service, target.name, doc.service) : ''
+}
+
+/** Adds a recovery policy with a free status key and a valid workflow default. */
+export function addRecoveryRule(
+  workflow: WorkflowDef,
+  stepIndex: number,
+  doc: WorkflowDocument,
+  catalog?: readonly WorkflowTarget[],
+): { workflow: WorkflowDef; status: string } {
+  const step = workflow.steps[stepIndex]
+  if (!step) return { workflow, status: '401' }
+  const existing = step.on_status
+  const status = nextRecoveryStatus(existing)
+  const run = defaultRecoveryRun(doc, effectiveCatalog(doc, workflow, catalog))
+  const next = replaceStep(workflow, stepIndex, {
+    ...step,
+    on_status: { ...existing, [status]: { run, then: 'retry', max: 1 } },
+  })
+  return { workflow: next, status }
+}
+
+export function updateRecoveryRule(
+  workflow: WorkflowDef,
+  stepIndex: number,
+  status: string,
+  patch: Partial<RecoveryPolicy>,
+): WorkflowDef {
+  const step = workflow.steps[stepIndex]
+  const current = step?.on_status[status]
+  if (!step || !current) return workflow
+  if (patch.max !== undefined && !isValidRecoveryMax(patch.max)) return workflow
+  if (patch.then !== undefined && !isValidRecoveryThen(patch.then)) return workflow
+  const then = patch.then ?? current.then
+  const max = patch.max ?? current.max
+  const nextPolicy: RecoveryPolicy = {
+    run: patch.run ?? current.run,
+    ...(then ? { then } : {}),
+    ...(max !== undefined ? { max } : {}),
+  }
+  return replaceStep(workflow, stepIndex, {
+    ...step,
+    on_status: { ...step.on_status, [status]: nextPolicy },
+  })
+}
+
+export function renameRecoveryRule(
+  workflow: WorkflowDef,
+  stepIndex: number,
+  from: string,
+  to: string,
+): WorkflowDef {
+  const step = workflow.steps[stepIndex]
+  if (!step || !step.on_status[from] || from === to) return workflow
+  if (!/^\d+$/.test(to)) return workflow
+  const numeric = Number(to)
+  if (!Number.isInteger(numeric) || numeric < 0 || numeric > 65535) return workflow
+  if (Object.hasOwn(step.on_status, to)) return workflow
+  const next: Record<string, RecoveryPolicy> = {}
+  for (const [status, policy] of Object.entries(step.on_status)) {
+    next[status === from ? to : status] = policy
+  }
+  return replaceStep(workflow, stepIndex, { ...step, on_status: next })
+}
+
+export function removeRecoveryRule(workflow: WorkflowDef, stepIndex: number, status: string): WorkflowDef {
+  const step = workflow.steps[stepIndex]
+  if (!step || !Object.hasOwn(step.on_status, status)) return workflow
+  const next = { ...step.on_status }
+  delete next[status]
+  return replaceStep(workflow, stepIndex, { ...step, on_status: next })
+}
+
+/** Appends a step with a unique `stepN` id and a local default target. */
+export function addStep(
+  workflow: WorkflowDef,
+  doc: WorkflowDocument,
+  catalog?: readonly WorkflowTarget[],
+): { workflow: WorkflowDef; stepId: string; index: number } {
+  const ids = new Set(workflow.steps.map((step) => step.id))
+  let count = 1
+  while (ids.has(`step${count}`)) count += 1
+  const stepId = `step${count}`
+  const effective = effectiveCatalog(doc, workflow, catalog)
+  const localRequest = effective.find((item) => item.service === doc.service && item.kind === 'request')
+  const localWorkflow = effective.find(
+    (item) =>
+      item.service === doc.service &&
+      item.kind === 'workflow' &&
+      item.name !== doc.name,
+  )
+  const step: WorkflowStep = {
+    id: stepId,
+    ...(localRequest
+      ? { request: formatReference(localRequest.service, localRequest.name, doc.service) }
+      : localWorkflow
+        ? { workflow: formatReference(localWorkflow.service, localWorkflow.name, doc.service) }
+        : { request: '' }),
+    with: {},
+    extract: {},
+    set_global: {},
+    on_status: {},
+  }
+  const index = workflow.steps.length
+  return {
+    workflow: { ...workflow, steps: [...workflow.steps, step] },
+    stepId,
+    index,
+  }
+}
+
+/**
+ * Keeps problems owned by the current service/workflow (service-level problems
+ * included) plus cross-service problems whose structured reference targets the
+ * edited workflow, so neighbour breakage introduced by the candidate stays
+ * visible in this editor.
+ */
+export function filterProblems(
+  problems: readonly WorkflowProblem[],
+  service: string,
+  workflow: string,
+): WorkflowProblem[] {
+  const qualified = `${service}:${workflow}`
+  const targetRefs = new Set([workflow, qualified])
+  return problems.filter((problem) => {
+    if (problem.kind === 'cycle') {
+      if (!problem.cycle) {
+        return problem.service === service && problem.workflow === workflow
+      }
+      return problem.cycle.some((member) => member === workflow || member === qualified)
+    }
+    if (problem.service === service) {
+      if (problem.workflow === workflow || problem.workflow === null) return true
+      return problem.reference !== null && targetRefs.has(problem.reference)
+    }
+    return problem.reference !== null && problem.reference === qualified
+  })
+}
+
+/** Problems owned by one step of the edited workflow (external cascades excluded). */
+export function stepProblems(
+  problems: readonly WorkflowProblem[],
+  stepId: string,
+  service: string,
+  workflow: string,
+): WorkflowProblem[] {
+  return problems.filter(
+    (problem) =>
+      problem.service === service && problem.workflow === workflow && problem.step === stepId,
+  )
+}
+
+function addUnique(list: string[], value: string) {
+  if (value && !list.includes(value)) list.push(value)
+}
+
+/** Broken references reported by the engine, for JSON highlighting. */
+export function extractBadReferences(problems: readonly WorkflowProblem[]): string[] {
+  const refs: string[] = []
+  for (const problem of problems) {
+    if (problem.step === null) continue
+    addUnique(refs, problem.reference ?? '')
+  }
+  return refs
+}

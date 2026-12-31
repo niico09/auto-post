@@ -43,3 +43,48 @@ describe('tauri workflow gateway', () => {
   it('maps saveWorkflow to save_workflow with the manifest value', async () => {
     mockInvoke.mockResolvedValueOnce(document)
 
+    await tauriGateway.saveWorkflow(
+      '/ws/orders',
+      'workflows/checkout.json',
+      null,
+      document.workflow,
+    )
+
+    expect(mockInvoke).toHaveBeenCalledWith('save_workflow', {
+      serviceDir: '/ws/orders',
+      file: 'workflows/checkout.json',
+      workspace: null,
+      workflow: document.workflow,
+    })
+  })
+
+  it('maps validateWorkflow to validate_workflow and returns problems', async () => {
+    const problems: WorkflowProblem[] = [
+      {
+        service: 'orders',
+        workflow: 'checkout',
+        step: 'one',
+        kind: 'reference',
+        reference: 'create_order',
+        cycle: null,
+        message: 'unknown request "create_order"',
+      },
+    ]
+    mockInvoke.mockResolvedValueOnce(problems)
+
+    const result = await tauriGateway.validateWorkflow(
+      '/ws/orders',
+      'workflows/checkout.json',
+      '/ws/auto-post.workspace.json',
+      document.workflow,
+    )
+
+    expect(result).toEqual(problems)
+    expect(mockInvoke).toHaveBeenCalledWith('validate_workflow', {
+      serviceDir: '/ws/orders',
+      file: 'workflows/checkout.json',
+      workspace: '/ws/auto-post.workspace.json',
+      workflow: document.workflow,
+    })
+  })
+})

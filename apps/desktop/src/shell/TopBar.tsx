@@ -5,7 +5,7 @@ import { usePreferences } from '../preferences/PreferencesContext'
 import { activeFile, totalProblems } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { Logo } from './Logo'
-import { ServiceAvatar } from './identity'
+import { ServiceAvatar } from '../shared/identity'
 import { useValidate } from './useValidate'
 
 interface TopBarProps {

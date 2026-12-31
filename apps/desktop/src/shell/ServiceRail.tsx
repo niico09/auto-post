@@ -2,8 +2,8 @@ import { FolderPlus } from 'lucide-react'
 import { plural } from '../lib/plural'
 import { orderedServices } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
-import { ServiceAvatar } from './identity'
-import { serviceStyle } from './serviceStyle'
+import { ServiceAvatar } from '../shared/identity'
+import { serviceStyle } from '../shared/serviceStyle'
 
 /** Narrow quick-switch column: one button per service, Alt+1..9. */
 export function ServiceRail() {

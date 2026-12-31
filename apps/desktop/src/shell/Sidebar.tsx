@@ -6,8 +6,8 @@ import { plural } from '../lib/plural'
 import type { FileRef, ServiceSummary } from '../workspace/types'
 import { filterServices, orderedServices, tabKey, totalProblems } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
-import { FlowBadge, MethodBadge, ServiceAvatar } from './identity'
-import { serviceStyle } from './serviceStyle'
+import { FlowBadge, MethodBadge, ServiceAvatar } from '../shared/identity'
+import { serviceStyle } from '../shared/serviceStyle'
 
 /** Workspace navigation: every service at once, as collapsible groups. */
 export const Sidebar = forwardRef<HTMLInputElement>(function Sidebar(_, filterRef) {

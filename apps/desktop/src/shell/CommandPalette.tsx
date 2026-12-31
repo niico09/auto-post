@@ -3,7 +3,7 @@ import { AlertTriangle, Crosshair, FolderOpen, FolderPlus, Search } from 'lucide
 import { Dialog } from 'radix-ui'
 import { orderedServices } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
-import { FlowBadge, MethodBadge, ServiceAvatar } from './identity'
+import { FlowBadge, MethodBadge, ServiceAvatar } from '../shared/identity'
 
 export type PaletteMode = 'all' | 'files'
 

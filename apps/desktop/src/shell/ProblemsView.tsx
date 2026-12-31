@@ -4,8 +4,8 @@ import { plural } from '../lib/plural'
 import type { Problem, ServiceSummary } from '../workspace/types'
 import { problemTarget, problemsByService, totalProblems } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
-import { ServiceAvatar } from './identity'
-import { serviceStyle } from './serviceStyle'
+import { ServiceAvatar } from '../shared/identity'
+import { serviceStyle } from '../shared/serviceStyle'
 import { useValidate } from './useValidate'
 
 /** Workspace validation problems grouped by the service that owns them. */

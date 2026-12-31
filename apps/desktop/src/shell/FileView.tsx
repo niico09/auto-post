@@ -1,10 +1,10 @@
 import { AlertTriangle, FileJson, Workflow } from 'lucide-react'
 import type { ResolvedFile } from '../workspace/workspace'
-import { FlowBadge, MethodBadge, ServiceAvatar } from './identity'
+import { FlowBadge, MethodBadge, ServiceAvatar } from '../shared/identity'
 
 /**
- * Read-only overview of the open file. The request editor and workflow
- * builder replace this in later tasks (T4, T5).
+ * Read-only overview of a workflow file. The workflow builder replaces this
+ * in a later task (T5); requests use RequestEditor.
  */
 export function FileView({ file }: { file: ResolvedFile }) {
   const problems = file.service.problems.filter((p) => p.file === file.entry.file)
@@ -25,7 +25,7 @@ export function FileView({ file }: { file: ResolvedFile }) {
           <code>{file.kind === 'request' ? file.entry.url ?? 'Unreadable file' : `${file.entry.steps ?? '?'} steps`}</code>
         </div>
         <div className="panel-body muted">
-          {file.kind === 'request' ? 'The request editor arrives in the next iteration.' : 'The workflow builder arrives in a later iteration.'}
+          {file.kind === 'request' ? 'Open requests in the request editor.' : 'The workflow builder arrives in a later iteration.'}
         </div>
       </div>
       {problems.map((p) => (

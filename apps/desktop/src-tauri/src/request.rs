@@ -619,4 +619,227 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_request_files_and_directories_for_read_and_save() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = service(tmp.path());
+        let dir_str = dir.display().to_string();
+        write(
+            &dir,
+            "requests/other.json",
+            r#"{"method":"GET","url":"http://x/other"}"#,
+        );
+        let other_path = dir.join("requests/other.json");
+        let other_before = fs::read_to_string(&other_path).unwrap();
+        let request = serde_json::to_value(
+            read_request(&dir_str, "requests/create.json", None)
+                .unwrap()
+                .request,
+        )
+        .unwrap();
+
+        symlink("other.json", dir.join("requests/alias.json")).unwrap();
+        for command in ["read", "save"] {
+            let err = if command == "read" {
+                read_request(&dir_str, "requests/alias.json", None).unwrap_err()
+            } else {
+                save_request(&dir_str, "requests/alias.json", None, &request).unwrap_err()
+            };
+            assert!(err.contains("invalid request file"), "{command}: {err}");
+        }
+        assert_eq!(fs::read_to_string(&other_path).unwrap(), other_before);
+
+        let outside = tmp.path().join("outside.json");
+        write(
+            tmp.path(),
+            "outside.json",
+            r#"{"method":"GET","url":"http://x/outside"}"#,
+        );
+        let outside_before = fs::read_to_string(&outside).unwrap();
+        symlink(&outside, dir.join("requests/escape.json")).unwrap();
+        assert!(
+            read_request(&dir_str, "requests/escape.json", None)
+                .unwrap_err()
+                .contains("invalid request file")
+        );
+        assert!(
+            save_request(&dir_str, "requests/escape.json", None, &request)
+                .unwrap_err()
+                .contains("invalid request file")
+        );
+        assert_eq!(fs::read_to_string(&outside).unwrap(), outside_before);
+
+        let alias_service = tmp.path().join("alias-service");
+        fs::create_dir_all(&alias_service).unwrap();
+        symlink(dir.join("requests"), alias_service.join("requests")).unwrap();
+        let err = read_request(
+            &alias_service.display().to_string(),
+            "requests/create.json",
+            None,
+        )
+        .unwrap_err();
+        assert!(err.contains("invalid request file"), "{err}");
+    }
+
+    #[test]
+    fn failed_workspace_resolution_leaves_the_file_unchanged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = service(tmp.path());
+        let dir_str = dir.display().to_string();
+        let original = fs::read_to_string(dir.join("requests/create.json")).unwrap();
+        let mut request = serde_json::to_value(
+            read_request(&dir_str, "requests/create.json", None)
+                .unwrap()
+                .request,
+        )
+        .unwrap();
+        request["url"] = Value::from("http://changed");
+        let missing_workspace = tmp.path().join("missing.workspace.json");
+
+        let err = save_request(
+            &dir_str,
+            "requests/create.json",
+            Some(&missing_workspace.display().to_string()),
+            &request,
+        )
+        .unwrap_err();
+
+        assert!(err.contains("cannot resolve"), "{err}");
+        assert_eq!(
+            fs::read_to_string(dir.join("requests/create.json")).unwrap(),
+            original
+        );
+    }
+
+    fn serve_once(status: u16, body: &'static str) -> (String, thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            let raw = read_http(&mut stream);
+            let response = format!(
+                "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nSet-Cookie: session=secret\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            stream.flush().unwrap();
+            raw
+        });
+        (url, handle)
+    }
+
+    fn read_http(stream: &mut TcpStream) -> String {
+        let mut buffer = Vec::new();
+        let mut chunk = [0u8; 1024];
+        loop {
+            let n = stream.read(&mut chunk).unwrap();
+            if n == 0 {
+                break;
+            }
+            buffer.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&buffer).into_owned();
+            if let Some(head_end) = text.find("\r\n\r\n") {
+                let length = text[..head_end]
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(0);
+                if buffer.len() >= head_end + 4 + length {
+                    break;
+                }
+            }
+        }
+        String::from_utf8_lossy(&buffer).into_owned()
+    }
+
+    #[test]
+    fn send_executes_with_globals_and_current_inputs_against_a_local_server() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = service(tmp.path());
+        let (url, handle) = serve_once(201, r#"{"id":"ord_1","ok":true}"#);
+        write(&dir, "globals.json", &format!(r#"{{"base_url":"{url}"}}"#));
+        let dir_str = dir.display().to_string();
+        let request = serde_json::to_value(
+            read_request(&dir_str, "requests/create.json", None)
+                .unwrap()
+                .request,
+        )
+        .unwrap();
+        let inputs = serde_json::json!({"token": "abc", "sku": "SKU-9"});
+        let inputs: Map<String, Value> = inputs.as_object().unwrap().clone();
+
+        let response = tauri::async_runtime::block_on(send_request(
+            &dir_str,
+            "requests/create.json",
+            None,
+            &request,
+            inputs,
+        ))
+        .unwrap();
+
+        let raw = handle.join().unwrap();
+        assert!(raw.starts_with("POST /orders HTTP/1.1"), "{raw}");
+        assert!(
+            raw.to_ascii_lowercase()
+                .contains("authorization: bearer abc"),
+            "{raw}"
+        );
+        assert!(raw.contains(r#""sku":"SKU-9""#), "{raw}");
+        assert_eq!(response.status, 201);
+        assert_eq!(
+            response.json,
+            Some(serde_json::json!({"id":"ord_1","ok":true}))
+        );
+        assert_eq!(response.body, r#"{"id":"ord_1","ok":true}"#);
+        assert_eq!(response.size_bytes, response.body.len());
+        assert_eq!(response.headers["set-cookie"], "***");
+        assert_eq!(response.headers["content-type"], "application/json");
+    }
+
+    #[test]
+    fn send_reports_missing_inputs_and_transport_errors_as_messages() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = service(tmp.path());
+        write(&dir, "globals.json", r#"{"base_url":"http://127.0.0.1:1"}"#);
+        let dir_str = dir.display().to_string();
+        let request = serde_json::to_value(
+            read_request(&dir_str, "requests/create.json", None)
+                .unwrap()
+                .request,
+        )
+        .unwrap();
+
+        let err = tauri::async_runtime::block_on(send_request(
+            &dir_str,
+            "requests/create.json",
+            None,
+            &request,
+            Map::new(),
+        ))
+        .unwrap_err();
+        assert!(err.contains("missing required input `token`"), "{err}");
+
+        let inputs = serde_json::json!({"token": "abc", "sku": "SKU-9"});
+        let inputs: Map<String, Value> = inputs.as_object().unwrap().clone();
+        let err = tauri::async_runtime::block_on(send_request(
+            &dir_str,
+            "requests/create.json",
+            None,
+            &request,
+            inputs,
+        ))
+        .unwrap_err();
+        assert!(err.contains("request to"), "{err}");
+        assert!(err.contains("failed"), "{err}");
+    }
 }

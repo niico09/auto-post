@@ -8,7 +8,7 @@ export function App({ gateway }: { gateway: WorkspaceGateway }) {
   return (
     <PreferencesProvider>
       <WorkspaceProvider gateway={gateway}>
-        <AppShell />
+        <AppShell gateway={gateway} />
       </WorkspaceProvider>
     </PreferencesProvider>
   )

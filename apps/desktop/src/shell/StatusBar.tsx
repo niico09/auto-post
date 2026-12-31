@@ -14,6 +14,8 @@ export function StatusBar({ message, busy }: { message: string; busy: boolean })
         <span><kbd>Alt 1–9</kbd> Services</span>
         <span><kbd>/</kbd> Filter</span>
         <span><kbd>Ctrl W</kbd> Close tab</span>
+        <span><kbd>Ctrl S</kbd> Save</span>
+        <span><kbd>Ctrl ↵</kbd> Send</span>
       </div>
     </footer>
   )

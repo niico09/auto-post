@@ -748,3 +748,403 @@ mod tests {
                 },
                 WorkflowProblem {
                     service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("disabled_svc".into()),
+                    kind: ProblemKind::Reference,
+                    cycle: None,
+                    reference: Some("legacy:ping".into()),
+                    message: r#"service "legacy" is disabled (reference "legacy:ping")"#.into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("ghost_target".into()),
+                    kind: ProblemKind::Reference,
+                    cycle: None,
+                    reference: Some("auth:nope".into()),
+                    message: r#"unknown request "nope" in service "auth""#.into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("ghost_wf".into()),
+                    kind: ProblemKind::Reference,
+                    cycle: None,
+                    reference: Some("auth:missing_wf".into()),
+                    message: r#"unknown workflow "missing_wf" in service "auth""#.into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("missing".into()),
+                    kind: ProblemKind::Binding,
+                    cycle: None,
+                    reference: Some("auth:login".into()),
+                    message:
+                        "workflow `main`, step `missing`: missing required input `who` of `auth:login`"
+                            .into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("unknown".into()),
+                    kind: ProblemKind::Binding,
+                    cycle: None,
+                    reference: Some("auth:login".into()),
+                    message:
+                        "workflow `main`, step `unknown`: `auth:login` declares no input `nope`"
+                            .into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("dup".into()),
+                    kind: ProblemKind::Duplicate,
+                    cycle: None,
+                    reference: None,
+                    message: "workflow `main`: duplicate step id `dup`".into(),
+                },
+            ]
+        );
+
+        let self_call = serde_json::json!({"steps": [{"id": "self", "workflow": "main"}]});
+        assert_eq!(
+            validate_workflow(&orders_str, "workflows/main.json", Some(&ws), &self_call).unwrap(),
+            vec![WorkflowProblem {
+                service: "orders".into(),
+                workflow: Some("main".into()),
+                step: None,
+                kind: ProblemKind::Cycle,
+                cycle: Some(vec!["orders:main".into(), "orders:main".into()]),
+                reference: None,
+                message: "workflow cycle detected: orders:main -> orders:main".into(),
+            }]
+        );
+
+        let cross = serde_json::json!({"steps": [{"id": "call", "workflow": "auth:refresh"}]});
+        assert_eq!(
+            validate_workflow(&orders_str, "workflows/main.json", Some(&ws), &cross).unwrap(),
+            vec![
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("call".into()),
+                    kind: ProblemKind::Binding,
+                    cycle: None,
+                    reference: Some("auth:refresh".into()),
+                    message: "workflow `main`, step `call`: missing required input `who` of `auth:refresh`"
+                        .into(),
+                },
+                WorkflowProblem {
+                    service: "auth".into(),
+                    workflow: Some("refresh".into()),
+                    step: None,
+                    kind: ProblemKind::Cycle,
+                    cycle: Some(vec!["auth:refresh".into(), "orders:main".into(), "auth:refresh".into()]),
+                    reference: None,
+                    message: "workflow cycle detected: auth:refresh -> orders:main -> auth:refresh"
+                        .into(),
+                },
+            ]
+        );
+
+        let input_change = serde_json::json!({"inputs": {"token": {}}, "steps": []});
+        assert_eq!(
+            validate_workflow(
+                &orders_str,
+                "workflows/main.json",
+                Some(&ws),
+                &input_change
+            )
+            .unwrap(),
+            vec![WorkflowProblem {
+                service: "auth".into(),
+                workflow: Some("refresh".into()),
+                step: Some("call_main".into()),
+                kind: ProblemKind::Binding,
+                cycle: None,
+                reference: Some("orders:main".into()),
+                message:
+                    "workflow `refresh`, step `call_main`: missing required input `token` of `orders:main`"
+                        .into(),
+            }]
+        );
+
+        let err = validate_workflow(
+            &orders_str,
+            "workflows/main.json",
+            Some(&ws),
+            &serde_json::json!({"steps": [], "surprise": true}),
+        )
+        .unwrap_err();
+        assert!(
+            err.starts_with("invalid workflow `workflows/main.json`: "),
+            "{err}"
+        );
+        assert!(err.contains("unknown field"), "{err}");
+    }
+
+    #[test]
+    fn validate_reports_local_standalone_problems_through_the_core() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = project(
+            tmp.path(),
+            "orders",
+            &[
+                (
+                    "requests/create.json",
+                    r#"{"method":"POST","url":"http://x","inputs":{"token":{}}}"#,
+                ),
+                ("workflows/main.json", r#"{"steps":[]}"#),
+            ],
+        );
+        let dir_str = dir.display().to_string();
+
+        let valid = serde_json::json!({"steps": [{"id": "c", "request": "create", "with": {"token": "t"}}]});
+        assert_eq!(
+            validate_workflow(&dir_str, "workflows/main.json", None, &valid).unwrap(),
+            Vec::<WorkflowProblem>::new()
+        );
+
+        let invalid = serde_json::json!({"steps": [
+            {"id": "missing", "request": "create"},
+            {"id": "ghost", "request": "nope"},
+            {"id": "bind", "request": "create", "with": {"token": "t", "nope": 1}},
+            {"id": "dup", "request": "create", "with": {"token": "t"}},
+            {"id": "dup", "request": "create", "with": {"token": "t"}},
+            {"id": "self", "workflow": "main"}
+        ]});
+        let problems = validate_workflow(&dir_str, "workflows/main.json", None, &invalid).unwrap();
+        assert_eq!(
+            problems,
+            vec![
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("missing".into()),
+                    kind: ProblemKind::Binding,
+                    cycle: None,
+                    reference: Some("create".into()),
+                    message:
+                        "workflow `main`, step `missing`: missing required input `token` of `create`"
+                            .into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("ghost".into()),
+                    kind: ProblemKind::Reference,
+                    cycle: None,
+                    reference: Some("nope".into()),
+                    message: "workflow `main`, step `ghost`: unknown request `nope`".into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("bind".into()),
+                    kind: ProblemKind::Binding,
+                    cycle: None,
+                    reference: Some("create".into()),
+                    message:
+                        "workflow `main`, step `bind`: `create` declares no input `nope`".into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: Some("dup".into()),
+                    kind: ProblemKind::Duplicate,
+                    cycle: None,
+                    reference: None,
+                    message: "workflow `main`: duplicate step id `dup`".into(),
+                },
+                WorkflowProblem {
+                    service: "orders".into(),
+                    workflow: Some("main".into()),
+                    step: None,
+                    kind: ProblemKind::Cycle,
+                    cycle: Some(vec!["main".into(), "main".into()]),
+                    reference: None,
+                    message: "workflow cycle detected: main -> main".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn validate_rejects_a_service_that_is_not_part_of_the_workspace() {
+        let (_tmp, _auth, _orders, workspace) = workspace_fixture();
+        let tmp = tempfile::tempdir().unwrap();
+        let outsider = project(
+            tmp.path(),
+            "outsider",
+            &[
+                (
+                    "requests/ping.json",
+                    r#"{"method":"GET","url":"http://x/ping"}"#,
+                ),
+                ("workflows/main.json", r#"{"steps":[]}"#),
+            ],
+        );
+        let err = validate_workflow(
+            &outsider.display().to_string(),
+            "workflows/main.json",
+            Some(&workspace.display().to_string()),
+            &serde_json::json!({"steps": []}),
+        )
+        .unwrap_err();
+        assert!(err.contains("is not part of workspace"), "{err}");
+    }
+
+    #[test]
+    fn save_writes_pretty_workflow_and_roundtrips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = project(
+            tmp.path(),
+            "orders",
+            &[
+                (
+                    "requests/ping.json",
+                    r#"{"method":"GET","url":"http://x/ping"}"#,
+                ),
+                ("workflows/main.json", r#"{"steps":[]}"#),
+            ],
+        );
+        let dir_str = dir.display().to_string();
+        let candidate = serde_json::json!({
+            "inputs": {"when": {"default": "now"}},
+            "steps": [{"id": "p", "request": "ping"}],
+            "outputs": {"ok": "yes"}
+        });
+
+        let doc = save_workflow(&dir_str, "workflows/main.json", None, &candidate).unwrap();
+
+        assert_eq!(doc.name, "main");
+        assert_eq!(doc.service, "orders");
+        assert_eq!(doc.workflow, candidate);
+        let text = fs::read_to_string(dir.join("workflows/main.json")).unwrap();
+        assert_eq!(
+            text,
+            serde_json::to_string_pretty(&candidate).unwrap() + "\n"
+        );
+        assert!(text.ends_with('\n'));
+        let reread = read_workflow(&dir_str, "workflows/main.json", None).unwrap();
+        assert_eq!(reread.workflow, candidate);
+        let saved_target = doc
+            .catalog
+            .iter()
+            .find(|t| t.kind == "workflow" && t.name == "main")
+            .unwrap();
+        assert_eq!(
+            saved_target.inputs,
+            vec![WorkflowInput {
+                name: "when".into(),
+                required: false,
+            }]
+        );
+        assert_eq!(saved_target.outputs, ["ok"]);
+        assert_eq!(doc.catalog, reread.catalog);
+    }
+
+    #[test]
+    fn save_rejects_invalid_candidates_and_leaves_original_unchanged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = project(
+            tmp.path(),
+            "orders",
+            &[
+                (
+                    "requests/create.json",
+                    r#"{"method":"POST","url":"http://x/orders","inputs":{"token":{}}}"#,
+                ),
+                (
+                    "requests/ping.json",
+                    r#"{"method":"GET","url":"http://x/ping"}"#,
+                ),
+                ("workflows/main.json", r#"{"steps":[]}"#),
+            ],
+        );
+        let dir_str = dir.display().to_string();
+        let original = fs::read_to_string(dir.join("workflows/main.json")).unwrap();
+        let cases = [
+            (
+                "unknown fields",
+                serde_json::json!({"steps": [], "surprise": true}),
+                "unknown field",
+            ),
+            (
+                "unknown local request",
+                serde_json::json!({"steps": [{"id": "c", "request": "ghost"}]}),
+                "unknown request `ghost`",
+            ),
+            (
+                "missing input",
+                serde_json::json!({"steps": [{"id": "c", "request": "create"}]}),
+                "missing required input `token`",
+            ),
+            (
+                "unknown binding",
+                serde_json::json!({"steps": [
+                    {"id": "c", "request": "create", "with": {"token": "x", "nope": 1}}
+                ]}),
+                "declares no input `nope`",
+            ),
+            (
+                "duplicate step id",
+                serde_json::json!({"steps": [
+                    {"id": "dup", "request": "ping"},
+                    {"id": "dup", "request": "ping"}
+                ]}),
+                "duplicate step id `dup`",
+            ),
+            (
+                "unknown local workflow",
+                serde_json::json!({"steps": [{"id": "c", "workflow": "ghost_wf"}]}),
+                "unknown workflow `ghost_wf`",
+            ),
+            (
+                "local cycle",
+                serde_json::json!({"steps": [{"id": "self", "workflow": "main"}]}),
+                "workflow cycle detected: main -> main",
+            ),
+        ];
+        for (name, value, expected) in cases {
+            let err = save_workflow(&dir_str, "workflows/main.json", None, &value).unwrap_err();
+            assert!(err.contains(expected), "{name}: {err}");
+            assert_eq!(
+                fs::read_to_string(dir.join("workflows/main.json")).unwrap(),
+                original,
+                "{name}"
+            );
+        }
+
+        for bad in [
+            "../escape.json",
+            "/etc/passwd",
+            "requests/ping.json",
+            "workflows/../main.json",
+            "workflows/main.txt",
+        ] {
+            let err =
+                save_workflow(&dir_str, bad, None, &serde_json::json!({"steps": []})).unwrap_err();
+            assert!(err.contains("invalid workflow file"), "{bad}: {err}");
+        }
+        assert!(!tmp.path().join("escape.json").exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("workflows/main.json")).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn save_rejects_malformed_siblings_and_missing_workspace_without_writing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = project(
+            tmp.path(),
+            "orders",
+            &[
+                ("workflows/main.json", r#"{"steps":[]}"#),
+                ("workflows/broken.json", "{ nope"),
+            ],
+        );
+        let dir_str = dir.display().to_string();
+        let original = fs::read_to_string(dir.join("workflows/main.json")).unwrap();

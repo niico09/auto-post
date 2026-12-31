@@ -134,3 +134,57 @@ describe('request editor draft serialization', () => {
     expect(withMethod(existing, 'PUT')).toEqual({ ...existing, method: 'PUT' })
   })
 })
+
+describe('request editor selectors', () => {
+  it('computes missing required inputs with defaults and the base_url global fallback', () => {
+    const request: RequestDefinition = {
+      method: 'GET',
+      url: '{{inputs.base_url}}/x/{{inputs.token}}?page={{inputs.page}}&q={{inputs.q}}',
+      inputs: {
+        base_url: {},
+        token: {},
+        page: { default: 1 },
+        q: {},
+      },
+    }
+    expect(missingInputs(request, {}, ['base_url'])).toEqual(['token', 'q'])
+    expect(missingInputs(request, { token: 't', q: 'hi' }, ['base_url'])).toEqual([])
+    expect(missingInputs(request, { token: '', q: 'hi' }, ['base_url'])).toEqual(['token'])
+    expect(missingInputs(request, { token: 't', q: 'hi' }, [])).toEqual(['base_url'])
+  })
+
+  it('drops current values of inputs that are no longer declared', () => {
+    const request: RequestDefinition = {
+      method: 'GET',
+      url: '{{inputs.key}}/{{inputs.base_url}}',
+      inputs: { key: {}, base_url: {} },
+    }
+
+    expect(
+      declaredInputValues(request, { old: 'stale', key: 'value', base_url: 'http://x' }),
+    ).toEqual({ key: 'value', base_url: 'http://x' })
+  })
+
+  it('parses prompted values as JSON when valid and keeps plain text as a string', () => {
+    expect(parseInputValue('1')).toBe(1)
+    expect(parseInputValue('true')).toBe(true)
+    expect(parseInputValue('{"a":1}')).toEqual({ a: 1 })
+    expect(parseInputValue('demo')).toBe('demo')
+    expect(parseInputValue('')).toBe('')
+  })
+
+  it('derives JSON paths and output names like the prototype', () => {
+    expect(jsonChildPath('$', 'order', false)).toBe('$.order')
+    expect(jsonChildPath('$.items', '0', true)).toBe('$.items[0]')
+    expect(pathToName('$.items[0].id')).toBe('items_0_id')
+    expect(pathToName('$.id')).toBe('id')
+    expect(pathToName('$')).toBe('value')
+  })
+
+  it('describes HTTP statuses', () => {
+    expect(statusLabel(201)).toBe('201 Created')
+    expect(statusLabel(599)).toBe('599')
+    expect(statusTone(204)).toBe('ok')
+    expect(statusTone(404)).toBe('err')
+  })
+})

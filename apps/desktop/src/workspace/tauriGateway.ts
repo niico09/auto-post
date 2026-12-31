@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import type { RequestDefinition, RequestDocument, RequestResponse } from '../request/types'
+import type { JsonValue, RequestDefinition, RequestDocument, RequestResponse } from '../request/types'
+import type { WorkflowDocument, WorkflowProblem } from '../workflow/types'
 import type { WorkspaceGateway } from './gateway'
 import type { ServiceSummary, WorkspaceSummary } from './types'
 
@@ -27,4 +28,10 @@ export const tauriGateway: WorkspaceGateway = {
     invoke<RequestDocument>('save_request', { serviceDir, file, workspace, request }),
   sendRequest: ({ serviceDir, file, workspace, request, inputs }) =>
     invoke<RequestResponse>('send_request', { serviceDir, file, workspace, request, inputs }),
+  readWorkflow: (serviceDir, file, workspace) =>
+    invoke<WorkflowDocument>('read_workflow', { serviceDir, file, workspace }),
+  saveWorkflow: (serviceDir, file, workspace, workflow: JsonValue) =>
+    invoke<WorkflowDocument>('save_workflow', { serviceDir, file, workspace, workflow }),
+  validateWorkflow: (serviceDir, file, workspace, workflow: JsonValue) =>
+    invoke<WorkflowProblem[]>('validate_workflow', { serviceDir, file, workspace, workflow }),
 }

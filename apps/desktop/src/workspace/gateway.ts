@@ -1,9 +1,14 @@
 import type {
+  JsonValue,
   RequestDefinition,
   RequestDocument,
   RequestResponse,
   SendRequestPayload,
 } from '../request/types'
+import type {
+  WorkflowDocument,
+  WorkflowProblem,
+} from '../workflow/types'
 import type { ServiceSummary, WorkspaceSummary } from './types'
 
 /** Port to the backend. The UI depends on this, never on Tauri directly. */
@@ -25,4 +30,20 @@ export interface WorkspaceGateway {
   ): Promise<RequestDocument>
   /** Sends one request through the engine with globals and current inputs. */
   sendRequest(payload: SendRequestPayload): Promise<RequestResponse>
+  /** Loads one workflow file plus workspace catalog and global names. */
+  readWorkflow(serviceDir: string, file: string, workspace: string | null): Promise<WorkflowDocument>
+  /** Validates and writes one workflow file; rejects invalid manifests. */
+  saveWorkflow(
+    serviceDir: string,
+    file: string,
+    workspace: string | null,
+    workflow: JsonValue,
+  ): Promise<WorkflowDocument>
+  /** Validates a workflow draft against the workspace and returns engine problems. */
+  validateWorkflow(
+    serviceDir: string,
+    file: string,
+    workspace: string | null,
+    workflow: JsonValue,
+  ): Promise<WorkflowProblem[]>
 }

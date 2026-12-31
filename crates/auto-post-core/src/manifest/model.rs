@@ -52,16 +52,41 @@ mod tests {
         let method: HttpMethod = serde_json::from_value(serde_json::json!("OPTIONS")).unwrap();
         assert_eq!(method, HttpMethod::Options);
     }
+
+    #[test]
+    fn serializes_request_defs_without_empty_optional_fields() {
+        let def: RequestDef = serde_json::from_value(serde_json::json!({
+            "method": "POST",
+            "url": "http://x/a",
+            "inputs": {"id": {}, "page": {"default": 1}},
+            "outputs": {"id": {"from": "body", "path": "$.id"}, "status": {"from": "status"}}
+        }))
+        .unwrap();
+        let value = serde_json::to_value(&def).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "method": "POST",
+                "url": "http://x/a",
+                "inputs": {"id": {}, "page": {"default": 1}},
+                "outputs": {"id": {"from": "body", "path": "$.id"}, "status": {"from": "status"}}
+            })
+        );
+        assert!(value.get("headers").is_none());
+        assert!(value.get("body").is_none());
+        let roundtrip: RequestDef = serde_json::from_value(value).unwrap();
+        assert_eq!(roundtrip.url, "http://x/a");
+    }
 }
 
 /// A declared input of a request or workflow.
 ///
 /// An input without a `default` is required. A JSON `null` default is
 /// indistinguishable from "no default" and therefore counts as required.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputDef {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
 }
 
@@ -72,7 +97,7 @@ impl InputDef {
 }
 
 /// Where an [`Extractor`] reads its value from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExtractSource {
     /// Parsed JSON body; `path` is a `$.a.b[0]` expression (omitted = whole body).
@@ -84,11 +109,11 @@ pub enum ExtractSource {
 }
 
 /// Declares how to pull one value out of an HTTP response.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Extractor {
     pub from: ExtractSource,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
 
@@ -96,18 +121,18 @@ pub struct Extractor {
 ///
 /// Templates inside can only reference `{{inputs.*}}`; requests never see
 /// globals, locals or other steps.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestDef {
     pub method: HttpMethod,
     pub url: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub inputs: BTreeMap<String, InputDef>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub outputs: BTreeMap<String, Extractor>,
 }
 

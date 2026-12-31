@@ -118,6 +118,103 @@ async fn chains_steps_through_step_outputs_and_keeps_types() {
 }
 
 #[tokio::test]
+async fn sends_a_single_request_with_defaults_templates_and_any_status() {
+    let project = project(
+        json!({
+            "ping": {
+                "method": "POST",
+                "url": "http://api/items/{{inputs.id}}?page={{inputs.page}}",
+                "headers": {"Authorization": "Bearer {{inputs.token}}"},
+                "body": {"id": "{{inputs.id}}"},
+                "inputs": {"id": {}, "token": {}, "page": {"default": 1}}
+            }
+        }),
+        json!({}),
+    );
+    let http = FakeHttp::new(|_request| {
+        HttpResponse::new(
+            201,
+            [("X-Test".to_owned(), "yes".to_owned())],
+            "{\"ok\":true}",
+        )
+    });
+
+    let response = Runner::new(&project, &http)
+        .send_request("ping", object(json!({"id": 7, "token": "secret"})))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 201);
+    assert_eq!(response.json_body().unwrap(), json!({"ok": true}));
+    let requests = http.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url, "http://api/items/7?page=1");
+    assert_eq!(requests[0].body, Some(RequestBody::Json(json!({"id": 7}))));
+    assert_eq!(
+        requests[0].headers.get("Authorization").map(String::as_str),
+        Some("Bearer secret")
+    );
+
+    let missing = Runner::new(&project, &http)
+        .send_request("ping", object(json!({"id": 7})))
+        .await
+        .unwrap_err();
+    assert!(matches!(missing, RunError::MissingInput { input, .. } if input == "token"));
+
+    let unknown = Runner::new(&project, &http)
+        .send_request("nope", Map::new())
+        .await
+        .unwrap_err();
+    assert!(matches!(unknown, RunError::UnknownRequest(name) if name == "nope"));
+
+    let unknown_input = Runner::new(&project, &http)
+        .send_request(
+            "ping",
+            object(json!({"id": 7, "token": "t", "extra": true})),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(unknown_input, RunError::UnknownInput { .. }));
+}
+
+#[tokio::test]
+async fn single_request_in_workspace_uses_the_entry_service() {
+    let (_dir, workspace) = load_fixture(
+        &[
+            (
+                "orders/requests/place.json",
+                r#"{"method":"GET","url":"http://orders/{{inputs.id}}","inputs":{"id":{}}}"#,
+            ),
+            ("orders/workflows/noop.json", r#"{"steps":[]}"#),
+            (
+                "auth/requests/ping.json",
+                r#"{"method":"GET","url":"http://auth/ping"}"#,
+            ),
+            ("auth/workflows/noop.json", r#"{"steps":[]}"#),
+        ],
+        two_services(),
+    );
+    let http = FakeHttp::new(|_| reply(200, json!({"ok": true})));
+
+    Runner::new_workspace(&workspace, "orders", &http)
+        .send_request("place", object(json!({"id": 5})))
+        .await
+        .unwrap();
+    let requests = http.requests();
+    assert_eq!(requests[0].url, "http://orders/5");
+
+    // Unknown requests are qualified with the entry service in workspace mode.
+    let err = Runner::new_workspace(&workspace, "orders", &http)
+        .send_request("ghost", Map::new())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        r#"unknown request "ghost" in service "orders""#
+    );
+}
+
+#[tokio::test]
 async fn locals_globals_and_step_extract_are_available_to_bindings() {
     let project = project(
         json!({"echo": {

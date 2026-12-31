@@ -274,6 +274,42 @@ fn initial_globals_follow_the_documented_precedence() {
         ws.initial_globals("legacy", None).unwrap_err().to_string(),
         r#"service "legacy" is disabled"#
     );
+
+    assert_eq!(
+        ws.resolve_global("orders", None, "a").unwrap(),
+        Some(ResolvedGlobal {
+            value: json!("service"),
+            source: GlobalSource::Service,
+        })
+    );
+    assert_eq!(
+        ws.resolve_global("orders", None, "c").unwrap(),
+        Some(ResolvedGlobal {
+            value: json!("env"),
+            source: GlobalSource::Workspace,
+        })
+    );
+    assert_eq!(
+        ws.resolve_global("orders", None, "d").unwrap(),
+        Some(ResolvedGlobal {
+            value: json!("override-env"),
+            source: GlobalSource::Service,
+        })
+    );
+    assert_eq!(
+        ws.resolve_global("auth", Some("staging"), "c").unwrap(),
+        Some(ResolvedGlobal {
+            value: json!("staging"),
+            source: GlobalSource::Workspace,
+        })
+    );
+    assert_eq!(ws.resolve_global("orders", None, "missing").unwrap(), None);
+    assert_eq!(
+        ws.resolve_global("orders", Some("qa"), "a")
+            .unwrap_err()
+            .to_string(),
+        r#"unknown environment "qa""#
+    );
 }
 
 #[test]

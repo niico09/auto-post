@@ -21,6 +21,27 @@ pub enum ReferenceError {
     UnknownServiceWorkflow { service: String, name: String },
 }
 
+/// Structured category of a validation problem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProblemKind {
+    Reference,
+    Binding,
+    Duplicate,
+    Cycle,
+}
+
+impl ProblemKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProblemKind::Reference => "reference",
+            ProblemKind::Binding => "binding",
+            ProblemKind::Duplicate => "duplicate",
+            ProblemKind::Cycle => "cycle",
+        }
+    }
+}
+
 /// A manifest inconsistency, always naming the offending workflow/step.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ValidationError {
@@ -67,6 +88,115 @@ pub enum ValidationError {
     WorkflowCycle { cycle: Vec<String> },
     #[error(transparent)]
     Reference(#[from] ReferenceError),
+}
+
+impl ValidationError {
+    pub fn kind(&self) -> ProblemKind {
+        match self {
+            ValidationError::UnknownRequest { .. }
+            | ValidationError::UnknownWorkflow { .. }
+            | ValidationError::Reference(_) => ProblemKind::Reference,
+            ValidationError::MissingInputBinding { .. }
+            | ValidationError::UnknownInputBinding { .. }
+            | ValidationError::RecoveryNeedsInput { .. } => ProblemKind::Binding,
+            ValidationError::DuplicateStepId { .. } => ProblemKind::Duplicate,
+            ValidationError::WorkflowCycle { .. } => ProblemKind::Cycle,
+        }
+    }
+}
+
+/// One manifest validation failure, with the workflow and step that produced
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestProblem {
+    pub workflow: Option<String>,
+    pub step: Option<String>,
+    pub kind: ProblemKind,
+    /// Step/recovery reference that produced the problem, when it has one.
+    /// Cycle problems carry their members in `cycle` instead.
+    pub reference: Option<String>,
+    /// Cycle members (unqualified workflow names) for `ProblemKind::Cycle`.
+    pub cycle: Option<Vec<String>>,
+    pub message: String,
+}
+
+/// Collects every validation failure of `requests`/`workflows`. With
+/// `external_refs` qualified `service:name` references are left to the
+/// workspace layer; otherwise local references and workflow cycles are
+/// checked.
+pub fn validate_parts(
+    requests: &BTreeMap<String, RequestDef>,
+    workflows: &BTreeMap<String, Workflow>,
+    external_refs: bool,
+) -> Vec<ManifestProblem> {
+    let scope = if external_refs {
+        Scope::Workspace
+    } else {
+        Scope::Local
+    };
+    let mut problems: Vec<ManifestProblem> = collect_failures(requests, workflows, scope)
+        .into_iter()
+        .map(|failure| ManifestProblem {
+            workflow: Some(failure.workflow),
+            step: failure.step,
+            kind: failure.error.kind(),
+            reference: failure.reference,
+            cycle: None,
+            message: failure.error.to_string(),
+        })
+        .collect();
+    if scope == Scope::Local {
+        if let Err(error) = detect_cycles(workflows) {
+            let (workflow, cycle) = match &error {
+                ValidationError::WorkflowCycle { cycle } => {
+                    (cycle.first().cloned(), Some(cycle.clone()))
+                }
+                _ => (None, None),
+            };
+            problems.push(ManifestProblem {
+                workflow,
+                step: None,
+                kind: ProblemKind::Cycle,
+                reference: None,
+                cycle,
+                message: error.to_string(),
+            });
+        }
+    }
+    problems
+}
+
+/// One workflow failure with its owner, shared by [`validate_parts`] and
+/// [`validate_with`] so both walk the manifest exactly the same way.
+struct WorkflowFailure {
+    workflow: String,
+    step: Option<String>,
+    reference: Option<String>,
+    error: ValidationError,
+}
+
+fn collect_failures(
+    requests: &BTreeMap<String, RequestDef>,
+    workflows: &BTreeMap<String, Workflow>,
+    scope: Scope,
+) -> Vec<WorkflowFailure> {
+    let resolver = LocalResolver {
+        requests,
+        workflows,
+        scope,
+    };
+    let mut failures = Vec::new();
+    for (name, workflow) in workflows {
+        for failure in validate_workflow(name, workflow, &resolver) {
+            failures.push(WorkflowFailure {
+                workflow: name.clone(),
+                step: failure.step,
+                reference: failure.reference,
+                error: failure.error,
+            });
+        }
+    }
+    failures
 }
 
 pub(super) fn validate(
@@ -133,9 +263,11 @@ pub(crate) trait TargetResolver {
     ) -> Result<Option<&BTreeMap<String, InputDef>>, ResolveError>;
 }
 
-/// One validation failure of a workflow, with the step that produced it.
+/// One validation failure of a workflow, with the step and reference that
+/// produced it.
 pub(crate) struct Failure {
     pub step: Option<String>,
+    pub reference: Option<String>,
     pub error: ValidationError,
 }
 
@@ -153,6 +285,7 @@ pub(crate) fn validate_workflow(
         if !seen.insert(step.id.as_str()) {
             failures.push(Failure {
                 step: Some(step.id.clone()),
+                reference: None,
                 error: ValidationError::DuplicateStepId {
                     workflow: workflow_name.to_owned(),
                     step: step.id.clone(),
@@ -194,6 +327,7 @@ fn check_target(
             {
                 failures.push(Failure {
                     step: Some(step.id.clone()),
+                    reference: Some(reference.to_owned()),
                     error,
                 });
             }
@@ -201,6 +335,7 @@ fn check_target(
         Ok(None) => {}
         Err(error) => failures.push(Failure {
             step: Some(step.id.clone()),
+            reference: Some(reference.to_owned()),
             error: resolve_error(error, workflow_name, &step.id),
         }),
     }
@@ -218,6 +353,7 @@ fn check_recovery_target(
             if let Some((input, _)) = declared.iter().find(|(_, def)| def.is_required()) {
                 failures.push(Failure {
                     step: Some(step.id.clone()),
+                    reference: Some(target.to_owned()),
                     error: ValidationError::RecoveryNeedsInput {
                         workflow: workflow_name.to_owned(),
                         step: step.id.clone(),
@@ -230,6 +366,7 @@ fn check_recovery_target(
         Ok(None) => {}
         Err(error) => failures.push(Failure {
             step: Some(step.id.clone()),
+            reference: Some(target.to_owned()),
             error: resolve_error(error, workflow_name, &step.id),
         }),
     }
@@ -256,18 +393,11 @@ fn validate_with(
     workflows: &BTreeMap<String, Workflow>,
     scope: Scope,
 ) -> Result<(), ValidationError> {
-    let resolver = LocalResolver {
-        requests,
-        workflows,
-        scope,
-    };
-    for (name, workflow) in workflows {
-        if let Some(failure) = validate_workflow(name, workflow, &resolver)
-            .into_iter()
-            .next()
-        {
-            return Err(failure.error);
-        }
+    if let Some(failure) = collect_failures(requests, workflows, scope)
+        .into_iter()
+        .next()
+    {
+        return Err(failure.error);
     }
     if scope == Scope::Local {
         detect_cycles(workflows)?;
@@ -552,5 +682,137 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<crate::manifest::Step>(step).is_err());
         }
+    }
+
+    #[test]
+    fn validate_parts_collects_every_failure_and_cycles_locally() {
+        let workflows: BTreeMap<String, Workflow> = serde_json::from_value(json!({
+            "a": {"steps": [
+                {"id": "dup", "request": "nope"},
+                {"id": "dup", "request": "echo", "with": {"v": "1"}},
+                {"id": "bind", "request": "echo", "with": {"v": "1", "zzz": 2}},
+                {"id": "miss", "request": "echo"}
+            ]},
+            "b": {"steps": [{"id": "loop", "workflow": "c"}]},
+            "c": {"steps": [{"id": "loop", "workflow": "b"}]}
+        }))
+        .unwrap();
+        let requests = serde_json::from_value(requests()).unwrap();
+        assert_eq!(
+            validate_parts(&requests, &workflows, false),
+            vec![
+                ManifestProblem {
+                    workflow: Some("a".into()),
+                    step: Some("dup".into()),
+                    kind: ProblemKind::Reference,
+                    cycle: None,
+                    reference: Some("nope".into()),
+                    message: "workflow `a`, step `dup`: unknown request `nope`".into(),
+                },
+                ManifestProblem {
+                    workflow: Some("a".into()),
+                    step: Some("dup".into()),
+                    kind: ProblemKind::Duplicate,
+                    cycle: None,
+                    reference: None,
+                    message: "workflow `a`: duplicate step id `dup`".into(),
+                },
+                ManifestProblem {
+                    workflow: Some("a".into()),
+                    step: Some("bind".into()),
+                    kind: ProblemKind::Binding,
+                    cycle: None,
+                    reference: Some("echo".into()),
+                    message: "workflow `a`, step `bind`: `echo` declares no input `zzz`".into(),
+                },
+                ManifestProblem {
+                    workflow: Some("a".into()),
+                    step: Some("miss".into()),
+                    kind: ProblemKind::Binding,
+                    cycle: None,
+                    reference: Some("echo".into()),
+                    message: "workflow `a`, step `miss`: missing required input `v` of `echo`"
+                        .into(),
+                },
+                ManifestProblem {
+                    workflow: Some("b".into()),
+                    step: None,
+                    kind: ProblemKind::Cycle,
+                    cycle: Some(vec!["b".into(), "c".into(), "b".into()]),
+                    reference: None,
+                    message: "workflow cycle detected: b -> c -> b".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn validate_parts_external_refs_skips_qualified_targets_and_cycles_only() {
+        let requests: BTreeMap<String, RequestDef> = serde_json::from_value(requests()).unwrap();
+        let workflows: BTreeMap<String, Workflow> = serde_json::from_value(json!({
+            "main": {"steps": [
+                {"id": "q", "request": "auth:login", "with": {"anything": 1}},
+                {"id": "local_bad", "request": "echo", "with": {"v": 1, "zzz": 2}},
+                {"id": "loop", "workflow": "main"}
+            ]}
+        }))
+        .unwrap();
+
+        assert_eq!(
+            validate_parts(&requests, &workflows, true),
+            vec![ManifestProblem {
+                workflow: Some("main".into()),
+                step: Some("local_bad".into()),
+                kind: ProblemKind::Binding,
+                cycle: None,
+                reference: Some("echo".into()),
+                message: "workflow `main`, step `local_bad`: `echo` declares no input `zzz`".into(),
+            }]
+        );
+
+        assert_eq!(
+            validate_parts(&requests, &workflows, false),
+            vec![
+                ManifestProblem {
+                    workflow: Some("main".into()),
+                    step: Some("q".into()),
+                    kind: ProblemKind::Reference,
+                    cycle: None,
+                    reference: Some("auth:login".into()),
+                    message: "workflow `main`, step `q`: unknown request `auth:login`".into(),
+                },
+                ManifestProblem {
+                    workflow: Some("main".into()),
+                    step: Some("local_bad".into()),
+                    kind: ProblemKind::Binding,
+                    cycle: None,
+                    reference: Some("echo".into()),
+                    message: "workflow `main`, step `local_bad`: `echo` declares no input `zzz`"
+                        .into(),
+                },
+                ManifestProblem {
+                    workflow: Some("main".into()),
+                    step: None,
+                    kind: ProblemKind::Cycle,
+                    cycle: Some(vec!["main".into(), "main".into()]),
+                    reference: None,
+                    message: "workflow cycle detected: main -> main".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn validate_parts_is_empty_for_a_clean_manifest() {
+        let requests: BTreeMap<String, RequestDef> = serde_json::from_value(requests()).unwrap();
+        let workflows: BTreeMap<String, Workflow> = serde_json::from_value(json!({
+            "main": {"steps": [
+                {"id": "a", "request": "echo", "with": {"v": "1"}},
+                {"id": "b", "request": "ping"}
+            ]}
+        }))
+        .unwrap();
+        assert!(validate_parts(&requests, &workflows, false).is_empty());
+        assert!(validate_parts(&requests, &workflows, true).is_empty());
     }
 }

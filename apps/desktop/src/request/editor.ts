@@ -149,3 +149,167 @@ export function serializeDraft(draft: RequestDraft): SerializedDraft {
   }
   return { ok: true, request }
 }
+
+/** JSON tree path for an object key or array index, following the prototype. */
+export function jsonChildPath(parent: string, key: string, array: boolean): string {
+  return array ? `${parent}[${key}]` : `${parent}.${key}`
+}
+
+/** Default output name derived from a `$.path` expression. */
+export function pathToName(path: string): string {
+  return (
+    path
+      .replace(/^\$\.?/, '')
+      .replace(/[.[\]]+/g, '_')
+      .replace(/^_|_$/g, '') || 'value'
+  )
+}
+
+/** Prompt inputs are parsed like CLI `--input`: JSON when valid, else string. */
+export function parseInputValue(text: string): JsonValue {
+  const trimmed = text.trim()
+  if (!trimmed) return ''
+  try {
+    return JSON.parse(trimmed) as JsonValue
+  } catch {
+    return text
+  }
+}
+
+/**
+ * Required inputs that still need a value before sending: no current value,
+ * no manifest default, and not satisfied by the `base_url` global fallback.
+ */
+export function missingInputs(
+  request: RequestDefinition,
+  values: Readonly<Record<string, JsonValue>>,
+  injectedInputs: readonly string[],
+): string[] {
+  const injected = new Set(injectedInputs)
+  const missing: string[] = []
+  for (const [name, input] of Object.entries(request.inputs ?? {})) {
+    if (input.default !== undefined || injected.has(name)) continue
+    const value = values[name]
+    const hasValue = Object.hasOwn(values, name) && !(typeof value === 'string' && value.length === 0)
+    if (!hasValue) missing.push(name)
+  }
+  return missing
+}
+
+/** Drops values of inputs that no longer exist in the request definition. */
+export function declaredInputValues(
+  request: RequestDefinition,
+  values: Readonly<Record<string, JsonValue>>,
+): Record<string, JsonValue> {
+  const declared = new Set(Object.keys(request.inputs ?? {}))
+  const result: Record<string, JsonValue> = {}
+  for (const [name, value] of Object.entries(values)) {
+    if (declared.has(name)) result[name] = value
+  }
+  return result
+}
+
+export function canHaveBody(method: string): boolean {
+  return BODY_METHODS.has(method)
+}
+
+export function withMethod(draft: RequestDraft, method: string): RequestDraft {
+  const next = canHaveBody(method) && !draft.bodyText.trim() ? '{}' : draft.bodyText
+  return { ...draft, method, bodyText: next }
+}
+
+export function updateHeader(
+  draft: RequestDraft,
+  index: number,
+  field: keyof HeaderDraft,
+  value: string,
+): RequestDraft {
+  return {
+    ...draft,
+    headers: draft.headers.map((row, i) => (i === index ? { ...row, [field]: value } : row)),
+  }
+}
+
+export function addHeader(draft: RequestDraft): RequestDraft {
+  return { ...draft, headers: [...draft.headers, { name: '', value: '' }] }
+}
+
+export function removeHeader(draft: RequestDraft, index: number): RequestDraft {
+  return { ...draft, headers: draft.headers.filter((_, i) => i !== index) }
+}
+
+export function updateInput(
+  draft: RequestDraft,
+  index: number,
+  patch: Partial<InputDraft>,
+): RequestDraft {
+  return {
+    ...draft,
+    inputs: draft.inputs.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+  }
+}
+
+export function addInput(draft: RequestDraft): RequestDraft {
+  return { ...draft, inputs: [...draft.inputs, { name: '', required: true, defaultText: '' }] }
+}
+
+export function removeInput(draft: RequestDraft, index: number): RequestDraft {
+  return { ...draft, inputs: draft.inputs.filter((_, i) => i !== index) }
+}
+
+export function updateOutput(
+  draft: RequestDraft,
+  index: number,
+  patch: Partial<OutputDraft>,
+): RequestDraft {
+  return {
+    ...draft,
+    outputs: draft.outputs.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+  }
+}
+
+export function addOutput(draft: RequestDraft): RequestDraft {
+  return { ...draft, outputs: [...draft.outputs, { name: '', from: 'body', path: '' }] }
+}
+
+export function removeOutput(draft: RequestDraft, index: number): RequestDraft {
+  return { ...draft, outputs: draft.outputs.filter((_, i) => i !== index) }
+}
+
+const STATUS_TEXT: Record<number, string> = {
+  200: 'OK',
+  201: 'Created',
+  202: 'Accepted',
+  204: 'No Content',
+  301: 'Moved Permanently',
+  302: 'Found',
+  304: 'Not Modified',
+  400: 'Bad Request',
+  401: 'Unauthorized',
+  403: 'Forbidden',
+  404: 'Not Found',
+  405: 'Method Not Allowed',
+  408: 'Request Timeout',
+  409: 'Conflict',
+  422: 'Unprocessable Entity',
+  429: 'Too Many Requests',
+  500: 'Internal Server Error',
+  502: 'Bad Gateway',
+  503: 'Service Unavailable',
+  504: 'Gateway Timeout',
+}
+
+export function statusText(status: number): string {
+  return STATUS_TEXT[status] ?? ''
+}
+
+export function statusLabel(status: number): string {
+  const text = statusText(status)
+  return text ? `${status} ${text}` : String(status)
+}
+
+export function statusTone(status: number): 'ok' | 'info' | 'err' {
+  if (status >= 200 && status < 300) return 'ok'
+  if (status >= 300 && status < 400) return 'info'
+  return 'err'
+}

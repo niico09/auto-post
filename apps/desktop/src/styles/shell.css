@@ -15,3 +15,19 @@
 .nav-item .nav-active{position:absolute;inset:0;border-radius:var(--r1);background:var(--surface-3);box-shadow:0 0 0 1px var(--border) inset;z-index:-1}
 .nav-item .nav-active::before{content:'';position:absolute;left:-1px;top:7px;bottom:7px;width:3px;border-radius:3px;background:var(--accent);box-shadow:0 0 10px var(--accent-glow)}
 .spin-icon{animation:spin .7s linear infinite}
+/* CodeMirror glue for the workflow JSON editor */
+.wf-json{overflow:hidden}
+.wf-json .wf-json-editor{height:min(70vh,640px);min-height:280px;background:var(--bg-2)}
+.wf-json .cm-editor{height:100%;background:transparent;color:var(--fg);font-family:var(--font-mono);font-size:12.5px}
+.wf-json .cm-editor.cm-focused{outline:none}
+.wf-json .cm-scroller{font-family:var(--font-mono);line-height:1.6}
+.wf-json .cm-gutters{background:var(--bg-2);border-right:1px solid var(--border);color:var(--muted)}
+.wf-json .cm-content{caret-color:var(--fg);padding:10px 0}
+.wf-json .cm-activeLine{background:var(--hover)}
+.wf-json .cm-activeLineGutter{background:var(--hover)}
+.wf-json .cm-wf-bad{text-decoration:underline wavy oklch(var(--solid-l) .18 22);text-underline-offset:3px;background:oklch(70% .15 22/.14)}
+.wf-json-problems{border-top:1px solid var(--border);padding:10px 14px 12px;display:grid;gap:8px}
+.wf-json-problems ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.wf-json-problems li{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--fg-2)}
+.wf-json-problems li .ico{width:14px;height:14px;color:oklch(var(--ink-l) var(--ink-c) 22);flex:none;margin-top:2px}
+.wf-json-problems li .mono{color:var(--fg);flex:none}

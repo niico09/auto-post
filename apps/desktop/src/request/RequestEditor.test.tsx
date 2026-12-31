@@ -78,6 +78,25 @@ async function openRequest(
     readRequest: async () => doc,
     saveRequest,
     sendRequest,
+    readWorkflow: async (serviceDir, file) => ({
+      name: file.replace(/^workflows\//, '').replace(/\.json$/, ''),
+      file,
+      serviceDir,
+      service: 'auth',
+      workflow: { steps: [] },
+      catalog: [],
+      globals: [],
+    }),
+    saveWorkflow: async (serviceDir, file, _workspace, workflow) => ({
+      name: file.replace(/^workflows\//, '').replace(/\.json$/, ''),
+      file,
+      serviceDir,
+      service: 'auth',
+      workflow,
+      catalog: [],
+      globals: [],
+    }),
+    validateWorkflow: async () => [],
   }
   const user = userEvent.setup()
   render(<App gateway={gateway} />)

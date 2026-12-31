@@ -440,3 +440,55 @@ export function WorkflowEditor({ file, gateway, announce }: WorkflowEditorProps)
           {mode === 'visual' ? (
             workflow ? (
               <Pipeline
+                doc={doc}
+                workflow={workflow}
+                catalog={effectiveCatalog}
+                problems={engineProblems}
+                selectedStep={selectedStep}
+                services={state.services}
+                onSelect={setSelectedStep}
+                onAddStep={() => {
+                  const added = addStep(workflow, doc, effectiveCatalog)
+                  applyVisualEdit(added.workflow, `Added step ${added.stepId}.`)
+                  setSelectedStep(added.stepId)
+                }}
+              />
+            ) : (
+              <div className="empty">
+                <span>Fix the workflow JSON to use the visual editor.</span>
+              </div>
+            )
+          ) : (
+            <JsonMode
+              value={jsonText}
+              onChange={handleJsonChange}
+              badReferences={badReferences}
+              problems={engineProblems}
+            />
+          )}
+        </div>
+        <aside className="panel insp" aria-label="Step inspector">
+          {parseError ? (
+            <div className="empty">
+              <span>Fix the workflow JSON to use the inspector.</span>
+            </div>
+          ) : workflow && selected && selectedIndex >= 0 ? (
+            <Inspector
+              doc={doc}
+              workflow={workflow}
+              catalog={effectiveCatalog}
+              stepIndex={selectedIndex}
+              step={selected}
+              services={state.services}
+              onEdit={applyVisualEdit}
+            />
+          ) : (
+            <div className="empty">
+              <span>Select a step to inspect it.</span>
+            </div>
+          )}
+        </aside>
+      </div>
+    </section>
+  )
+}

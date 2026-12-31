@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
@@ -77,6 +77,23 @@ pub enum WorkspaceError {
         source: Box<ManifestError>,
     },
 }
+
+/// Which scope provided a resolved global value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GlobalSource {
+    Workspace,
+    Service,
+}
+
+/// One resolved global value and the scope that provided it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedGlobal {
+    pub value: Value,
+    pub source: GlobalSource,
+}
+
+type GlobalLayer = (Map<String, Value>, GlobalSource);
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -198,8 +215,68 @@ impl Workspace {
         service: &str,
         env: Option<&str>,
     ) -> Result<Map<String, Value>, WorkspaceError> {
-        let target = self
-            .enabled_service(service, service)
+        let mut globals = Map::new();
+        for (layer, _) in self.global_layers(service, env)? {
+            globals.extend(layer);
+        }
+        Ok(globals)
+    }
+
+    /// Resolves one global with the same low-to-high precedence as
+    /// [`Workspace::initial_globals`], also reporting whether the winning
+    /// layer belongs to the service (its own globals or an override) or to the
+    /// workspace.
+    pub fn resolve_global(
+        &self,
+        service: &str,
+        env: Option<&str>,
+        name: &str,
+    ) -> Result<Option<ResolvedGlobal>, WorkspaceError> {
+        let mut resolved = None;
+        for (layer, source) in self.global_layers(service, env)? {
+            if let Some(value) = layer.get(name) {
+                resolved = Some(ResolvedGlobal {
+                    value: value.clone(),
+                    source,
+                });
+            }
+        }
+        Ok(resolved)
+    }
+
+    /// The globals layers of `service` in low-to-high precedence order,
+    /// tagged with the scope that owns each layer. Both `initial_globals` and
+    /// `resolve_global` read this single ordering.
+    fn global_layers(
+        &self,
+        service: &str,
+        env: Option<&str>,
+    ) -> Result<Vec<GlobalLayer>, WorkspaceError> {
+        let target = self.globals_service(service)?;
+        let env_name = match env.or(self.default_environment.as_deref()) {
+            Some(name) if !self.environments.contains_key(name) => {
+                return Err(WorkspaceError::UnknownEnvironment {
+                    env: name.to_owned(),
+                });
+            }
+            other => other,
+        };
+        let mut layers = vec![
+            (self.globals.clone(), GlobalSource::Workspace),
+            (target.project.initial_globals(), GlobalSource::Service),
+            (target.overrides.globals.clone(), GlobalSource::Service),
+        ];
+        if let Some(env_name) = env_name {
+            layers.push((self.environments[env_name].clone(), GlobalSource::Workspace));
+            if let Some(values) = target.overrides.environments.get(env_name) {
+                layers.push((values.clone(), GlobalSource::Service));
+            }
+        }
+        Ok(layers)
+    }
+
+    fn globals_service(&self, service: &str) -> Result<&Service, WorkspaceError> {
+        self.enabled_service(service, service)
             .map_err(|error| match error {
                 ReferenceError::DisabledService { service, .. } => {
                     WorkspaceError::DisabledService { service }
@@ -207,23 +284,7 @@ impl Workspace {
                 _ => WorkspaceError::UnknownService {
                     service: service.to_owned(),
                 },
-            })?;
-        let mut globals = self.globals.clone();
-        globals.extend(target.project.initial_globals());
-        globals.extend(target.overrides.globals.clone());
-        if let Some(name) = env.or(self.default_environment.as_deref()) {
-            let values =
-                self.environments
-                    .get(name)
-                    .ok_or_else(|| WorkspaceError::UnknownEnvironment {
-                        env: name.to_owned(),
-                    })?;
-            globals.extend(values.clone());
-            if let Some(values) = target.overrides.environments.get(name) {
-                globals.extend(values.clone());
-            }
-        }
-        Ok(globals)
+            })
     }
 
     /// Looks up an enabled service by name, naming `reference` in the error.

@@ -189,13 +189,27 @@ impl<'a> Runner<'a> {
             .await
     }
 
+    /// Sends a single request definition with its declared inputs, without
+    /// running a workflow. Useful for interactive "send request" surfaces
+    /// (the request editor). Any HTTP status is returned as a response; only
+    /// validation and transport failures are errors.
+    pub async fn send_request(
+        &self,
+        reference: &str,
+        inputs: JsonMap,
+    ) -> Result<HttpResponse, RunError> {
+        let resolver = self.entry_resolver(reference)?;
+        let (qualified, def) = resolver.find_request(reference)?;
+        send_request(&qualified, def, inputs, self.http).await
+    }
+
     /// Resolves the entry service of a workspace once, before any workflow
-    /// runs.
-    fn entry_resolver(&self, workflow: &str) -> Result<Resolver<'a>, RunError> {
+    /// or single request runs.
+    fn entry_resolver(&self, reference: &str) -> Result<Resolver<'a>, RunError> {
         match self.source {
             Source::Project(project) => Ok(Resolver::Project(project)),
             Source::Workspace { workspace, entry } => {
-                let service = workspace.enabled_service(entry, workflow)?;
+                let service = workspace.enabled_service(entry, reference)?;
                 Ok(Resolver::Workspace {
                     workspace,
                     current: service.name(),
@@ -327,6 +341,21 @@ impl<'a> Runner<'a> {
             return extract_outputs(def, step, &response);
         }
     }
+}
+
+/// Sends one request definition directly with its declared inputs. Only the
+/// request's `inputs` scope is visible, exactly like a request step; declared
+/// defaults are applied and unknown inputs rejected. Any received HTTP status
+/// is a successful result.
+pub async fn send_request(
+    owner: &str,
+    def: &RequestDef,
+    inputs: JsonMap,
+    http: &dyn HttpClient,
+) -> Result<HttpResponse, RunError> {
+    let inputs = bind_inputs(owner, &def.inputs, inputs)?;
+    let request = build_request(def, &inputs)?;
+    Ok(http.send(request).await?)
 }
 
 /// Request-declared outputs, overridden by step-level `extract` entries.

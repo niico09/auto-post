@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Toaster } from 'sonner'
 import { usePreferences } from '../preferences/PreferencesContext'
+import { RequestEditor } from '../request/RequestEditor'
+import type { WorkspaceGateway } from '../workspace/gateway'
 import { activeFile, orderedServices } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { CommandPalette, type PaletteMode } from './CommandPalette'
@@ -15,7 +17,7 @@ import { useShortcuts } from './useShortcuts'
 import { Welcome } from './Welcome'
 
 /** Layout of the desktop app: top bar, service rail, sidebar, editor area, status bar. */
-export function AppShell() {
+export function AppShell({ gateway }: { gateway: WorkspaceGateway }) {
   const { state, dispatch } = useWorkspace()
   const { prefs } = usePreferences()
   const [palette, setPalette] = useState<{ open: boolean; mode: PaletteMode }>({ open: false, mode: 'all' })
@@ -59,6 +61,13 @@ export function AppShell() {
             <ProblemsView announce={announce} />
           ) : state.services.length === 0 ? (
             <Welcome />
+          ) : active && active.kind === 'request' ? (
+            <RequestEditor
+              key={`${active.service.dir}::${active.entry.file}::${state.workspace?.path ?? ''}`}
+              file={active}
+              gateway={gateway}
+              announce={announce}
+            />
           ) : active ? (
             <FileView file={active} />
           ) : (

@@ -74,7 +74,7 @@ service map, first-run.
 | T3a | S5 (core workspace + runner `service:name` refs + CLI workspace surface) | inline | done, verified (L9); flow-gated commit pending | — |
 | T3b | S5, S4 (Tauri `open_workspace` + desktop wiring) | inline | done, verified (L11); flow-gated commit pending | — |
 | T4 | S6 request editor + send | inline | done, verified (L13); flow-gated commit pending | — |
-| T5 | S6 workflow builder | inline | pending | — |
+| T5 | S6 workflow builder | inline | done, verified (L15); flow-gated commit pending | — |
 | T6 | S6 run view (needs structured run events in core) | inline | pending | — |
 | T7 | S6 globals/envs, problems, service map, first-run | inline | pending | — |
 
@@ -226,4 +226,98 @@ T3b: Tauri `open_workspace` command + shell wired to real workspace data (rail, 
   `cargo fmt --all --check` ok, `cargo clippy --workspace --all-targets -- -D warnings` ok,
   `cargo test --workspace` 178 passed (core 67, collection 74, cli 37). Still uncommitted
   per L3 / herdr-flow gate.
-- Next: T5 — S6 workflow builder.
+- L15 (2026-12-31) T5 verified: the workflow builder replaces the read-only
+  `FileView` placeholder (removed). `WorkflowEditor` loads/saves through new Tauri
+  `read_workflow`/`save_workflow`/`validate_workflow` commands: view head has
+  service avatar/name/path (`workflows/<name>.json`), Visual | JSON mode toggle
+  and Save (`Ctrl+S`); visual pipeline shows ordered step cards with target
+  method/FLOW badge, service identity, full `service:name` + target hue band and
+  avatar for cross-service steps (plus `crosses into <service>` connectors),
+  `with` chips, `extract`, `set_global` summary, amber dashed `on_status`
+  recovery loop with text label, Outputs and Add step; selecting a step opens
+  the inspector with Calls picker listing every workspace request/workflow
+  grouped by service (picking another service writes `service:name`), `with`
+  bindings using real `{{scope.path}}` templates with scope picker and required
+  validation, `on_status` status/run/then/max fields (`then` only `retry`, the
+  core's only recovery action) and `set_global` summary; JSON mode edits the same
+  document in CodeMirror JSON in sync with visual mode, highlights engine bad
+  references and lists engine problems; the Run blocked gate banner shows the
+  problem count + View problems while validation problems exist and no run is
+  faked. Edits keep the manifest shape valid (unknown fields rejected on parse
+  and save); validation problems come from the real engine (`validate_workflow`
+  after every valid edit; `validate_parts` + `Workspace::validate_workflow_candidate`
+  in core). Rust tests first: core candidate-validation tests + 11 src-tauri
+  workflow tests failed RED at stubs then passed; temp workspace fixtures cover
+  read/save/validate, catalog/globals keys, path/symlink confinement, save
+  rollback and real cross-service/cycle/binding problems. Desktop vitest covers
+  workflow model parse/serialize and edits, cross-service ref formatting,
+  gateway mapping and WorkflowEditor components. Evidence: root
+  `cargo fmt --all --check` ok, `cargo clippy --workspace --all-targets -- -D warnings`
+  ok, `cargo test --workspace` 186 passed (core 75, collection 74, cli 37);
+  desktop `pnpm test` 97 passed (9 files), `pnpm build` ok, `pnpm lint` only the
+  2 pre-existing `react(only-export-components)` warnings (PreferencesContext,
+  WorkspaceContext); src-tauri `cargo fmt --check` ok, `cargo clippy --all-targets
+  -- -D warnings` ok, `cargo test` 27 passed (+11 workflow). README updated
+  (workflow builder, Ctrl+S, roadmap). Design/security decisions recorded outside
+  the repo in the flow implementation notes. Tauri app not launched
+  interactively. Commit pending per L3 / herdr-flow: no commit until the flow
+  gate for this worktree returns 0; the diff also holds this task document
+  update.
+- L16 (2026-12-31) T5 round 2 QA/review fixes applied: request step output scopes now
+  union declared request outputs with `step.extract` (extract override);
+  `default: null` inputs normalize to required like the core; engine problems now
+  carry a structured `reference` field through core `ManifestProblem` /
+  `WorkspaceProblem` / Tauri `WorkflowProblem`, replacing message regex parsing
+  and highlighting disabled-service refs too; `filterProblems` keeps neighbour
+  cross-service cascade problems that target the edited workflow; workspace
+  `save_workflow` rejects local and cross-service cycles and validates the
+  local fallback when the service is outside the workspace; invalid JSON drafts
+  block visual mutations/Inspector and are never overwritten; indexed scope paths
+  (`globals.obj.a[1]`) wrap correctly. Review refactors: shared Tauri
+  `service.rs` path/conflict/parts helpers used by request + workflow backends;
+  single grouped picker builder and shared `hueForService`; shared
+  `collect_failures` validation collector + `WorkspaceProblem::from_manifest`;
+  removed dead `Then` select/fallbacks/guard and deduplicated catalog helpers.
+  Evidence: root `cargo fmt --all --check` ok, `cargo clippy --workspace
+  --all-targets -- -D warnings` ok, `cargo test --workspace` 186 passed (core 75,
+  collection 74, cli 37); desktop `pnpm test` 100 passed (9 files), `pnpm build`
+  ok, `pnpm lint` only the 2 pre-existing `react(only-export-components)`
+  warnings; src-tauri `cargo fmt --check` ok, `cargo clippy --all-targets --
+  -D warnings` ok, `cargo test` 28 passed (+12 workflow). No commit per L3 /
+  herdr-flow gate; this diff includes the task document update.
+- L17 (2026-12-31) T5 round 3 QA/review fixes applied: `filterProblems` keeps
+  same-service sibling problems whose structured `reference` targets the edited
+  workflow (`name` or `service:name`) plus neighbour breakage, and cycle
+  problems now carry a structured reference from core (candidate member when it
+  closes the cycle) instead of message parsing; concurrent edits during an
+  in-flight save are preserved (`draftSeq`/latest-draft refs), stale save
+  responses only refresh workspace metadata, and validation is invalidated and
+  relaunched for the kept draft (test with pending save + edit); workflow
+  read/validate/save reject names containing `:` and `load_named_dir` checks the
+  name before skipping the override; shared `service.rs` now owns workspace
+  service lookup used by request + workflow backends, collapsing the duplicate
+  local save branches; single `COMMON_HTTP_STATUSES` constant; `.rule-label`
+  CSS; minor editor cleanups (method, scope-path regex reuse, `then` const).
+  Evidence: root `cargo fmt --all --check` ok, `cargo clippy --workspace
+  --all-targets -- -D warnings` ok, `cargo test --workspace` 186 passed (core 75,
+  collection 74, cli 37); desktop `pnpm test` 101 passed (9 files), `pnpm build`
+  ok, `pnpm lint` only the 2 pre-existing `react(only-export-components)`
+  warnings; src-tauri `cargo fmt --check` ok, `cargo clippy --all-targets --
+  -D warnings` ok, `cargo test` 29 passed. No commit per L3 / herdr-flow gate;
+  this diff includes the task document update.
+- L18 (2026-12-31) T5 round 4 QA/review fixes applied: problems now expose a
+  structured `kind` (`reference`/`binding`/`duplicate`/`cycle`) plus `cycle`
+  members in core/Tauri/frontend; standalone cycle validation returns all cycle
+  members (`a -> main -> a` includes `main`), so editing `main` shows the cycle
+  and Run blocked (and `save_workflow` detects candidate cycles by kind/members,
+  not message prefix); `extractBadReferences` ignores step-less problems;
+  `stepProblems` scopes cards to the current service/workflow/step so external
+  cascade problems with the same step id no longer mark healthy cards. Evidence:
+  root `cargo fmt --all --check` ok, `cargo clippy --workspace --all-targets --
+  -D warnings` ok, `cargo test --workspace` 186 passed (core 75, collection 74,
+  cli 37); desktop `pnpm test` 103 passed (9 files), `pnpm build` ok, `pnpm lint`
+  only the 2 pre-existing `react(only-export-components)` warnings; src-tauri
+  `cargo fmt --check` ok, `cargo clippy --all-targets -- -D warnings` ok,
+  `cargo test` 30 passed. No commit per L3 / herdr-flow gate; this diff includes
+  the task document update.
+- Next: T6 — S6 run view (needs structured run events in core).

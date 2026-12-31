@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from '../App'
 import { PreferencesProvider } from '../preferences/PreferencesContext'
+import type { JsonValue } from '../request/types'
 import type { WorkspaceGateway } from '../workspace/gateway'
 import type { ServiceSummary, WorkspaceSummary } from '../workspace/types'
 import { MethodBadge } from '../shared/identity'
@@ -55,6 +56,25 @@ function fakeGateway(
       body: '{}',
       json: {},
     }),
+    readWorkflow: async (serviceDir, file) => ({
+      name: file.replace(/^workflows\//, '').replace(/\.json$/, ''),
+      file,
+      serviceDir,
+      service: serviceDir.split('/').pop() ?? '',
+      workflow: { steps: [] },
+      catalog: [],
+      globals: [],
+    }),
+    saveWorkflow: async (serviceDir, file, _workspace, workflow: JsonValue) => ({
+      name: file.replace(/^workflows\//, '').replace(/\.json$/, ''),
+      file,
+      serviceDir,
+      service: serviceDir.split('/').pop() ?? '',
+      workflow,
+      catalog: [],
+      globals: [],
+    }),
+    validateWorkflow: async () => [],
     ...overrides,
   }
 }

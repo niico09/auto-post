@@ -2,12 +2,12 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { Toaster } from 'sonner'
 import { usePreferences } from '../preferences/PreferencesContext'
 import { RequestEditor } from '../request/RequestEditor'
+import { WorkflowEditor } from '../workflow/WorkflowEditor'
 import type { WorkspaceGateway } from '../workspace/gateway'
 import { activeFile, orderedServices } from '../workspace/workspace'
 import { useWorkspace } from '../workspace/WorkspaceContext'
 import { CommandPalette, type PaletteMode } from './CommandPalette'
 import { EditorTabs } from './EditorTabs'
-import { FileView } from './FileView'
 import { ProblemsView } from './ProblemsView'
 import { ServiceRail } from './ServiceRail'
 import { Sidebar } from './Sidebar'
@@ -68,8 +68,13 @@ export function AppShell({ gateway }: { gateway: WorkspaceGateway }) {
               gateway={gateway}
               announce={announce}
             />
-          ) : active ? (
-            <FileView file={active} />
+          ) : active && active.kind === 'workflow' ? (
+            <WorkflowEditor
+              key={`${active.service.dir}::${active.entry.file}::${state.workspace?.path ?? ''}`}
+              file={active}
+              gateway={gateway}
+              announce={announce}
+            />
           ) : (
             <section className="view enter" aria-labelledby="pick-h">
               <div className="empty">

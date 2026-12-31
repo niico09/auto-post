@@ -474,8 +474,20 @@ service/workspace globals (including the resolved `base_url`) and the current
 input values; required inputs without a value are prompted first. The response
 panel shows status, duration, size, headers (credential headers masked) and a
 JSON body tree where selecting any value proposes an extractor `$.path` that is
-appended to the request outputs and persisted on save. The workflow builder and
-run view are not built yet.
+appended to the request outputs and persisted on save.
+
+Workflow files open in the workflow builder: a visual pipeline of ordered steps
+(service avatar, method or FLOW badge and the full `service:name` reference for
+cross-service targets, `with` bindings, `set_global`, and the amber dashed
+`on_status` recovery loop) with a step inspector, or the same document as JSON
+in CodeMirror. The Calls picker lists every request and workflow in the open
+workspace grouped by service and writes `service:name` for cross-service
+targets; `with` bindings use `{{scope.path}}` templates and flag missing
+required inputs; `on_status` edits status, recovery workflow, action and max
+retries. `Save` (`Ctrl+S`) validates the manifest through the engine and writes
+the workflow file; validation problems come from the real engine after edits,
+highlight broken references in JSON mode, block running with a `Run blocked`
+banner and link to Problems. The run view is not built yet.
 
 Requirements: Rust, Node.js with pnpm, and the
 [Tauri system dependencies](https://tauri.app/start/prerequisites/) (WebKitGTK
@@ -491,13 +503,13 @@ cd src-tauri && cargo test
 ```
 
 Keyboard: `Ctrl+K` search everything, `Ctrl+P` go to file, `Alt+1..9` switch
-service, `/` filter the sidebar, `Ctrl+W` close tab, `Ctrl+S` save the request,
-`Ctrl+Enter` send the request.
+service, `/` filter the sidebar, `Ctrl+W` close tab, `Ctrl+S` save the request
+or workflow, `Ctrl+Enter` send the request.
 
 ## Roadmap
 
-* Desktop app: workflow builder, run view, globals and environments, service
-  map (see `odd/tasks/desktop-ui.md`).
+* Desktop app: run view, globals and environments, service map (see
+  `odd/tasks/desktop-ui.md`).
 * Structured run events (per step, per recovery) instead of request-level
   logging.
 * More recovery actions beyond `retry`, and non-JSON bodies.

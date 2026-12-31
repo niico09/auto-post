@@ -1148,3 +1148,329 @@ mod tests {
         );
         let dir_str = dir.display().to_string();
         let original = fs::read_to_string(dir.join("workflows/main.json")).unwrap();
+        let valid = serde_json::json!({"steps": []});
+
+        let err = save_workflow(&dir_str, "workflows/main.json", None, &valid).unwrap_err();
+        assert!(err.contains("broken.json"), "{err}");
+        assert_eq!(
+            fs::read_to_string(dir.join("workflows/main.json")).unwrap(),
+            original
+        );
+
+        let clean_root = tempfile::tempdir().unwrap();
+        let clean = project(
+            clean_root.path(),
+            "orders",
+            &[("workflows/main.json", r#"{"steps":[]}"#)],
+        );
+        let clean_original = fs::read_to_string(clean.join("workflows/main.json")).unwrap();
+        let missing_workspace = clean_root.path().join("missing.workspace.json");
+        let err = save_workflow(
+            &clean.display().to_string(),
+            "workflows/main.json",
+            Some(&missing_workspace.display().to_string()),
+            &valid,
+        )
+        .unwrap_err();
+        assert!(err.contains("cannot resolve"), "{err}");
+        assert_eq!(
+            fs::read_to_string(clean.join("workflows/main.json")).unwrap(),
+            clean_original
+        );
+    }
+
+    #[test]
+    fn save_rejects_local_and_cross_service_cycles_in_a_workspace() {
+        let (_tmp, _auth, orders, workspace) = workspace_fixture();
+        let orders_str = orders.display().to_string();
+        let ws = workspace.display().to_string();
+        let original = fs::read_to_string(orders.join("workflows/main.json")).unwrap();
+
+        for (name, candidate) in [
+            (
+                "self cycle",
+                serde_json::json!({"steps": [{"id": "s", "workflow": "main"}]}),
+            ),
+            (
+                "cross-service cycle",
+                serde_json::json!({"steps": [{"id": "s", "workflow": "auth:refresh"}]}),
+            ),
+        ] {
+            let err = save_workflow(&orders_str, "workflows/main.json", Some(&ws), &candidate)
+                .unwrap_err();
+            assert!(err.contains("workflow cycle detected"), "{name}: {err}");
+            assert_eq!(
+                fs::read_to_string(orders.join("workflows/main.json")).unwrap(),
+                original,
+                "{name}"
+            );
+        }
+
+        // A service outside the workspace is saved in local mode, so qualified
+        // cross-service references are rejected like standalone projects.
+        let outsider_root = tempfile::tempdir().unwrap();
+        let outsider = project(
+            outsider_root.path(),
+            "outsider",
+            &[("workflows/main.json", r#"{"steps":[]}"#)],
+        );
+        let outsider_original = fs::read_to_string(outsider.join("workflows/main.json")).unwrap();
+        let candidate = serde_json::json!({"steps": [{"id": "s", "request": "auth:login"}]});
+        let err = save_workflow(
+            &outsider.display().to_string(),
+            "workflows/main.json",
+            Some(&ws),
+            &candidate,
+        )
+        .unwrap_err();
+        assert!(err.contains("unknown request `auth:login`"), "{err}");
+        assert_eq!(
+            fs::read_to_string(outsider.join("workflows/main.json")).unwrap(),
+            outsider_original
+        );
+    }
+
+    #[test]
+    fn save_allows_qualified_cross_service_refs_and_validate_reports_real_problems() {
+        let (_tmp, _auth, orders, workspace) = workspace_fixture();
+        let orders_str = orders.display().to_string();
+        let ws = workspace.display().to_string();
+
+        let candidate =
+            serde_json::json!({"steps": [{"id": "call_auth", "request": "auth:login"}]});
+        let saved =
+            save_workflow(&orders_str, "workflows/main.json", Some(&ws), &candidate).unwrap();
+        assert_eq!(saved.workflow, candidate);
+        assert_eq!(
+            fs::read_to_string(orders.join("workflows/main.json")).unwrap(),
+            serde_json::to_string_pretty(&candidate).unwrap() + "\n"
+        );
+
+        assert_eq!(
+            validate_workflow(&orders_str, "workflows/main.json", Some(&ws), &candidate).unwrap(),
+            vec![WorkflowProblem {
+                service: "orders".into(),
+                workflow: Some("main".into()),
+                step: Some("call_auth".into()),
+                kind: ProblemKind::Binding,
+                cycle: None,
+                reference: Some("auth:login".into()),
+                message:
+                    "workflow `main`, step `call_auth`: missing required input `who` of `auth:login`"
+                        .into(),
+            }]
+        );
+
+        let unknown = serde_json::json!({"steps": [{"id": "gone", "request": "auth:ghost"}]});
+        save_workflow(&orders_str, "workflows/main.json", Some(&ws), &unknown).unwrap();
+        assert_eq!(
+            validate_workflow(&orders_str, "workflows/main.json", Some(&ws), &unknown).unwrap(),
+            vec![WorkflowProblem {
+                service: "orders".into(),
+                workflow: Some("main".into()),
+                step: Some("gone".into()),
+                kind: ProblemKind::Reference,
+                cycle: None,
+                reference: Some("auth:ghost".into()),
+                message: r#"unknown request "ghost" in service "auth""#.into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn rejects_workflow_names_containing_a_colon() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = project(
+            tmp.path(),
+            "orders",
+            &[("workflows/a:b.json", r#"{"steps":[]}"#)],
+        );
+        let dir_str = dir.display().to_string();
+
+        let err = read_workflow(&dir_str, "workflows/a:b.json", None).unwrap_err();
+        assert!(err.contains("must not contain `:`"), "{err}");
+        let err = validate_workflow(
+            &dir_str,
+            "workflows/a:b.json",
+            None,
+            &serde_json::json!({"steps": []}),
+        )
+        .unwrap_err();
+        assert!(err.contains("must not contain `:`"), "{err}");
+        let err = save_workflow(
+            &dir_str,
+            "workflows/a:b.json",
+            None,
+            &serde_json::json!({"steps": []}),
+        )
+        .unwrap_err();
+        assert!(err.contains("must not contain `:`"), "{err}");
+    }
+
+    #[test]
+    fn validate_local_cycle_exposes_members_including_the_edited_workflow() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = project(
+            tmp.path(),
+            "orders",
+            &[
+                (
+                    "workflows/a.json",
+                    r#"{"steps":[{"id":"to_main","workflow":"main"}]}"#,
+                ),
+                ("workflows/main.json", r#"{"steps":[]}"#),
+            ],
+        );
+        let candidate = serde_json::json!({"steps": [{"id": "to_a", "workflow": "a"}]});
+        let problems = validate_workflow(
+            &dir.display().to_string(),
+            "workflows/main.json",
+            None,
+            &candidate,
+        )
+        .unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].kind, ProblemKind::Cycle);
+        assert_eq!(problems[0].reference, None);
+        assert_eq!(
+            problems[0].cycle,
+            Some(vec!["a".into(), "main".into(), "a".into()])
+        );
+        assert!(
+            problems[0]
+                .cycle
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|m| m == "main")
+        );
+    }
+
+    #[test]
+    fn rejects_bad_paths_and_symlinks_for_workflow_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = project(
+            tmp.path(),
+            "orders",
+            &[
+                (
+                    "requests/ping.json",
+                    r#"{"method":"GET","url":"http://x/ping"}"#,
+                ),
+                ("workflows/main.json", r#"{"steps":[]}"#),
+                ("workflows/other.json", r#"{"steps":[]}"#),
+            ],
+        );
+        let dir_str = dir.display().to_string();
+        let candidate = serde_json::json!({"steps": []});
+
+        for bad in [
+            "../secret.json",
+            "/etc/passwd",
+            "requests/ping.json",
+            "workflows/../main.json",
+            "main.json",
+            "workflows/main.txt",
+            "workflows/sub/main.json",
+        ] {
+            for (command, err) in [
+                ("read", read_workflow(&dir_str, bad, None).unwrap_err()),
+                (
+                    "save",
+                    save_workflow(&dir_str, bad, None, &candidate).unwrap_err(),
+                ),
+                (
+                    "validate",
+                    validate_workflow(&dir_str, bad, None, &candidate).unwrap_err(),
+                ),
+            ] {
+                assert!(
+                    err.contains("invalid workflow file"),
+                    "{command} {bad}: {err}"
+                );
+            }
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+
+            let other_path = dir.join("workflows/other.json");
+            let other_before = fs::read_to_string(&other_path).unwrap();
+            symlink("other.json", dir.join("workflows/alias.json")).unwrap();
+            for (command, err) in [
+                (
+                    "read",
+                    read_workflow(&dir_str, "workflows/alias.json", None).unwrap_err(),
+                ),
+                (
+                    "save",
+                    save_workflow(&dir_str, "workflows/alias.json", None, &candidate).unwrap_err(),
+                ),
+                (
+                    "validate",
+                    validate_workflow(&dir_str, "workflows/alias.json", None, &candidate)
+                        .unwrap_err(),
+                ),
+            ] {
+                assert!(
+                    err.contains("invalid workflow file"),
+                    "{command} alias: {err}"
+                );
+            }
+            assert_eq!(fs::read_to_string(&other_path).unwrap(), other_before);
+
+            write(tmp.path(), "outside.json", r#"{"steps":[]}"#);
+            let outside = tmp.path().join("outside.json");
+            let outside_before = fs::read_to_string(&outside).unwrap();
+            symlink(&outside, dir.join("workflows/escape.json")).unwrap();
+            for (command, err) in [
+                (
+                    "read",
+                    read_workflow(&dir_str, "workflows/escape.json", None).unwrap_err(),
+                ),
+                (
+                    "save",
+                    save_workflow(&dir_str, "workflows/escape.json", None, &candidate).unwrap_err(),
+                ),
+                (
+                    "validate",
+                    validate_workflow(&dir_str, "workflows/escape.json", None, &candidate)
+                        .unwrap_err(),
+                ),
+            ] {
+                assert!(
+                    err.contains("invalid workflow file"),
+                    "{command} escape: {err}"
+                );
+            }
+            assert_eq!(fs::read_to_string(&outside).unwrap(), outside_before);
+
+            let alias_service = tmp.path().join("alias-service");
+            fs::create_dir_all(&alias_service).unwrap();
+            symlink(dir.join("workflows"), alias_service.join("workflows")).unwrap();
+            let alias_service_str = alias_service.display().to_string();
+            for (command, err) in [
+                (
+                    "read",
+                    read_workflow(&alias_service_str, "workflows/main.json", None).unwrap_err(),
+                ),
+                (
+                    "save",
+                    save_workflow(&alias_service_str, "workflows/main.json", None, &candidate)
+                        .unwrap_err(),
+                ),
+                (
+                    "validate",
+                    validate_workflow(&alias_service_str, "workflows/main.json", None, &candidate)
+                        .unwrap_err(),
+                ),
+            ] {
+                assert!(
+                    err.contains("invalid workflow file"),
+                    "{command} alias service: {err}"
+                );
+            }
+        }
+    }
+}
